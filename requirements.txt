@@ -1,0 +1,25 @@
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+httpx>=0.27
+numpy>=1.26
+opencv-python-headless>=4.9
+pillow>=10.3
+# modo local del traductor de manga (detector de globos)
+onnxruntime>=1.17
+onnx>=1.15
+# OCR local: manga-ocr (japones)
+manga-ocr>=0.1.14
+# OCR de Windows (incluido en Windows 10/11; para los demas idiomas)
+winrt-runtime>=3.0; sys_platform == "win32"
+winrt-Windows.Foundation>=3.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=3.0; sys_platform == "win32"
+winrt-Windows.Globalization>=3.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=3.0; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=3.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=3.0; sys_platform == "win32"
+# OCR de los demas idiomas: RapidOCR, modelos PP-OCRv5 en ONNX (en Linux siempre; en Windows se elige
+# en Configuracion entre este y el de Windows; lee mejor las letras de comic)
+rapidocr[rtl]>=3.10,<4
+# puntas SVG de los pinceles (Qt, igual que Krita)
+PySide6-Essentials>=6.7

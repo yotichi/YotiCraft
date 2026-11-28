@@ -1,0 +1,24 @@
+# Datos de cada persona: API keys, sesión de ChatGPT, clave de acceso, capítulos, pinceles importados,
+# perfiles, estilos y modelos descargados. NUNCA se suben.
+data/
+# entorno de Python que crea el instalador
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+# archivos de trabajo
+*.log
+*.tmp
+*.bak
+idiomas/*.faltantes.json
+.preparado
+# por si alguien los copia fuera de data/
+config.json
+chatgpt-auth.json
+chatgpt-host.json
+acceso.json
+.env
+# sistema
+Thumbs.db
+desktop.ini
+.DS_Store

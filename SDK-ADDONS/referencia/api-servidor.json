@@ -1,0 +1,2319 @@
+{
+ "api": 1,
+ "modules": [
+  {
+   "name": "server",
+   "doc": "Traductor de manga · Craft Solo - servidor local (editor estilo editor de imágenes).",
+   "functions": [
+    {
+     "name": "_active_users",
+     "signature": "()",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_addon_started",
+     "signature": "()",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_brush_key",
+     "signature": "(name)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_build_bubbles",
+     "signature": "(pid, path, items, keep_ids=(), cfg=None)",
+     "doc": "Borra el texto original de cada región detectada y arma las capas de texto de la página.",
+     "private": true
+    },
+    {
+     "name": "_clean_brush",
+     "signature": "(b)",
+     "doc": "Valida un pincel que viene del editor (solo se aceptan puntas y texturas ya guardadas aquí).",
+     "private": true
+    },
+    {
+     "name": "_clean_flags",
+     "signature": "(profiles=False)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_clean_one",
+     "signature": "(img, pid, bid, box, art=False, others=(), poly=None, limit=None)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_colored_watermark",
+     "signature": "(img, box)",
+     "doc": "Marca de agua de color en una página en blanco y negro.",
+     "private": true
+    },
+    {
+     "name": "_convert_brush_files",
+     "signature": "(got, extra)",
+     "doc": "Convierte los archivos y guarda cada original (en data/brushes/sources) para poder reimportarlos.",
+     "private": true
+    },
+    {
+     "name": "_deny",
+     "signature": "(request, msg='', code=401)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_drop_colored",
+     "signature": "(items, img)",
+     "doc": "Quita las cajas con color en una página que por lo demás es en blanco y negro.",
+     "private": true
+    },
+    {
+     "name": "_drop_nontext",
+     "signature": "(items, cfg, W=0, H=0, img=None)",
+     "doc": "Quita de la detección lo que Configuración marque como «no es diálogo».",
+     "private": true
+    },
+    {
+     "name": "_drop_patches",
+     "signature": "(removed, pages)",
+     "doc": "Borra los parches de los textos quitados que ya no usa nadie.",
+     "private": true
+    },
+    {
+     "name": "_font_family",
+     "signature": "(stem)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_iou",
+     "signature": "(a, b)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_keep_keys",
+     "signature": "(cfg)",
+     "doc": "Un dispositivo remoto ve las API keys tapadas: al guardar o listar modelos se usan las guardadas.",
+     "private": true
+    },
+    {
+     "name": "_local_read",
+     "signature": "(path, opts, cfg)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_locks",
+     "signature": "(proj, pid, users=None)",
+     "doc": "{globo: cliente} que lo tiene: el primero que lo seleccionó.",
+     "private": true
+    },
+    {
+     "name": "_merge_patch",
+     "signature": "(state, patch, locks, me)",
+     "doc": "Aplica lo que cambió un navegador: globos nuevos, cambiados y borrados (uno por uno, así no pisa lo que",
+     "private": true
+    },
+    {
+     "name": "_note_change",
+     "signature": "(pids, index=False)",
+     "doc": "Anota qué páginas cambiaron (o la lista de páginas, «*»), para avisar a los demás.",
+     "private": true
+    },
+    {
+     "name": "_ocr_status",
+     "signature": "()",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_overlaps",
+     "signature": "(a, b)",
+     "doc": "Qué parte de la caja a cae dentro de b.",
+     "private": true
+    },
+    {
+     "name": "_profile_companions",
+     "signature": "(items, i, W, H)",
+     "doc": "Descripción que acompaña a una ficha: mismo margen, pegada arriba/abajo y en vertical.",
+     "private": true
+    },
+    {
+     "name": "_profile_desc_box",
+     "signature": "(item, W, H)",
+     "doc": "¿Esta caja es la descripción de una ficha? (texto de oficio, vertical, estrecha, al margen).",
+     "private": true
+    },
+    {
+     "name": "_profile_name_companions",
+     "signature": "(items, i, W, H)",
+     "doc": "Insignia del nombre pegada a una descripción de ficha (aunque el OCR la lea mal).",
+     "private": true
+    },
+    {
+     "name": "_prune_tips",
+     "signature": "(items)",
+     "doc": "Borra puntas/texturas que ya no usa ningún pincel NI ningún trazo pintado en los proyectos",
+     "private": true
+    },
+    {
+     "name": "_raster_prune",
+     "signature": "(pid, refs)",
+     "doc": "Borra las versiones viejas: deja las que usa el estado y las últimas RASTER_KEEP de cada capa.",
+     "private": true
+    },
+    {
+     "name": "_raster_refs",
+     "signature": "(pid, state)",
+     "doc": "{nombre de archivo: (capa, versión)} de las capas de píxeles que usa el estado.",
+     "private": true
+    },
+    {
+     "name": "_read_json",
+     "signature": "(path, default)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_read_text",
+     "signature": "(path)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_repeated_bubbles",
+     "signature": "(pages)",
+     "doc": "Marca los textos que se repiten como marca de agua en 3 páginas o más.",
+     "private": true
+    },
+    {
+     "name": "_replace",
+     "signature": "(tmp, path)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_retry",
+     "signature": "(fn, tries=25)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_series_fields",
+     "signature": "(body, item)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_sfx_items",
+     "signature": "(path, opts, cfg, items)",
+     "doc": "Modo local: la IA (con imagen) busca solo las onomatopeyas; se descartan las que repiten un globo.",
+     "private": true
+    },
+    {
+     "name": "_write_json",
+     "signature": "(path, data)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "access_info",
+     "signature": "(request: starlette.requests.Request)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "access_key",
+     "signature": "(reset=False)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "access_reset",
+     "signature": "(request: starlette.requests.Request)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "add_image_bytes",
+     "signature": "(name, data)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "brush_tags_op",
+     "signature": "(body: dict = Body(PydanticUndefined))",
+     "doc": "Un cambio en las etiquetas (poner/quitar, nueva, renombrar, borrar, qué muestra la paleta).",
+     "private": false
+    },
+    {
+     "name": "cfg_for_project",
+     "signature": "()",
+     "doc": "Configuración + glosario del proyecto actual (se suma a las instrucciones de la IA).",
+     "private": false
+    },
+    {
+     "name": "chatgpt_connect",
+     "signature": "()",
+     "doc": "Abre el inicio de sesión en el navegador de este PC (también si se pidió desde la tablet).",
+     "private": false
+    },
+    {
+     "name": "chatgpt_disconnect",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "chatgpt_status",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "clean",
+     "signature": "(pid: str, body: dict = Body(PydanticUndefined))",
+     "doc": "body: {\"id\": bubble_id, \"box\": [x,y,w,h]} -> nuevo parche.",
+     "private": false
+    },
+    {
+     "name": "clean_detected_all",
+     "signature": "(body: dict = Body({}))",
+     "doc": "Quita números, créditos y fichas de todas las páginas del capítulo.",
+     "private": false
+    },
+    {
+     "name": "clean_detected_page",
+     "signature": "(pid: str, body: dict = Body({}))",
+     "doc": "Quita números y créditos de una página ya detectada (y fichas con profiles=true).",
+     "private": false
+    },
+    {
+     "name": "create_project",
+     "signature": "(name, series=None, chapter='')",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "current_project",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "default_config",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "delete_all",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "delete_brush",
+     "signature": "(bid: str, group: bool = False)",
+     "doc": "Borra un pincel; con group=true, todos los de su grupo (un bundle entero).",
+     "private": false
+    },
+    {
+     "name": "delete_page",
+     "signature": "(pid: str)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "delete_project",
+     "signature": "(pid: str)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "delete_series",
+     "signature": "(sid: str, chapters: bool = False)",
+     "doc": "Borra la serie. Sus capítulos pasan a «Sin serie», o se borran también si chapters=true.",
+     "private": false
+    },
+    {
+     "name": "diag_save",
+     "signature": "(request: starlette.requests.Request, data: dict = Body(PydanticUndefined))",
+     "doc": "Resultados de la prueba de velocidad de los pinceles (/?diag), para revisarlos desde el PC.",
+     "private": false
+    },
+    {
+     "name": "edit_brush",
+     "signature": "(bid: str, body: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "edit_project",
+     "signature": "(pid: str, body: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "edit_series",
+     "signature": "(sid: str, body: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "erase",
+     "signature": "(pid: str, image: fastapi.datastructures.UploadFile = File(PydanticUndefined), mask: fastapi.datastructures.UploadFile = File(PydanticUndefined), x: int = Form(PydanticUndefined), y: int = Form(PydanticUndefined))",
+     "doc": "Herramienta \"Borrar IA\": reconstruye con LaMa la zona pintada por el usuario.",
+     "private": false
+    },
+    {
+     "name": "export",
+     "signature": "(files: List[fastapi.datastructures.UploadFile] = File(PydanticUndefined), fmt: str = Form(cbz), name: str = Form(manga_traducido), ext: str = Form(png))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "free_port",
+     "signature": "(start=7870)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "gate",
+     "signature": "(request, call_next)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "get_brush_tags",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "get_brushes",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "get_config",
+     "signature": "(request: starlette.requests.Request)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "get_one_page",
+     "signature": "(pid: str)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "get_page",
+     "signature": "(pid)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "get_series",
+     "signature": "(sid)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "get_sysfont",
+     "signature": "(fid: str)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "import_brushes",
+     "signature": "(files: List[fastapi.datastructures.UploadFile] = File(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "index",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "index_path",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "is_local",
+     "signature": "(request)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "krita_tags",
+     "signature": "(file: fastapi.datastructures.UploadFile = File(None))",
+     "doc": "Las etiquetas de pinceles del Krita de este usuario (solo se leen: se trabaja sobre una copia).",
+     "private": false
+    },
+    {
+     "name": "lan_ips",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "lan_urls",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "list_fonts",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "list_pages",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "list_projects",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "list_series",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "list_sysfonts",
+     "signature": "()",
+     "doc": "Familias instaladas en el sistema (solo los nombres; cada archivo se pide al usarlo).",
+     "private": false
+    },
+    {
+     "name": "load_config",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "load_index",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "migrate_legacy",
+     "signature": "()",
+     "doc": "Versiones anteriores guardaban todo en data/pages.json: se mueve a un primer proyecto.",
+     "private": false
+    },
+    {
+     "name": "models",
+     "signature": "(cfg: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "natural_key",
+     "signature": "(s)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "new_project",
+     "signature": "(body: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "new_series",
+     "signature": "(body: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "no_cache",
+     "signature": "(request, call_next)",
+     "doc": "El navegador siempre pide la versión actual del editor (si no, tras una actualización puede seguir",
+     "private": false
+    },
+    {
+     "name": "ocr_install",
+     "signature": "(request: starlette.requests.Request, body: dict = Body(PydanticUndefined))",
+     "doc": "Windows: instala el OCR de un idioma (Add-WindowsCapability; pide permiso de administrador en el PC).",
+     "private": false
+    },
+    {
+     "name": "ocr_status",
+     "signature": "(request: starlette.requests.Request)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "open_project",
+     "signature": "(pid: str)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "page_path",
+     "signature": "(p)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "pages_dir",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "patches_dir",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "proj_dir",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "proj_url",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "project_meta",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "projects",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "public",
+     "signature": "(p)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "raster_dir",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "read_region",
+     "signature": "(pid: str, body: dict = Body(PydanticUndefined))",
+     "doc": "Herramienta \"Leer zona\": lee y traduce lo que el usuario encerró (una onomatopeya, un globo que faltó).",
+     "private": false
+    },
+    {
+     "name": "reimport_brushes",
+     "signature": "(group: str = Form(PydanticUndefined), files: List[fastapi.datastructures.UploadFile] = File(None))",
+     "doc": "Vuelve a convertir los pinceles importados de un grupo con el importador actual. Usa los originales",
+     "private": false
+    },
+    {
+     "name": "reorder",
+     "signature": "(ids: List[str] = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "save_brush",
+     "signature": "(body: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "save_index",
+     "signature": "(pages)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "save_patch_image",
+     "signature": "(pid: str, bid: str = Form(PydanticUndefined), x: int = Form(PydanticUndefined), y: int = Form(PydanticUndefined), file: fastapi.datastructures.UploadFile = File(PydanticUndefined))",
+     "doc": "El borrado de un texto retocado a mano en el editor («Editar borrado»). Se guarda como archivo nuevo",
+     "private": false
+    },
+    {
+     "name": "save_raster",
+     "signature": "(pid: str, layer: str = Form(PydanticUndefined), rev: str = Form(PydanticUndefined), parent: str = Form(), x: int = Form(0), y: int = Form(0), full: str = Form(), file: fastapi.datastructures.UploadFile = File(PydanticUndefined))",
+     "doc": "Guarda una versión de una capa de píxeles: entera (full) o un rectángulo que se pega sobre la versión",
+     "private": false
+    },
+    {
+     "name": "save_series",
+     "signature": "(items)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "save_state",
+     "signature": "(pid: str, body: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "save_text_mask",
+     "signature": "(pid: str, bid: str = Form(PydanticUndefined), file: fastapi.datastructures.UploadFile = File(PydanticUndefined))",
+     "doc": "La máscara de un texto («Pintar máscara»): lo pintado oculta el texto ahí. Archivo nuevo cada vez (el",
+     "private": false
+    },
+    {
+     "name": "set_config",
+     "signature": "(cfg: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "set_current",
+     "signature": "(pid)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "set_skip",
+     "signature": "(pid: str, body: dict = Body(PydanticUndefined))",
+     "doc": "Marca la página para que \"Traducir todo\" y \"Detectar todo\" la salten (portadas, créditos, avisos).",
+     "private": false
+    },
+    {
+     "name": "sync",
+     "signature": "(body: dict = Body(PydanticUndefined))",
+     "doc": "Cada navegador pregunta cada pocos segundos: dice quién es, en qué página y qué texto tiene elegido, y recibe",
+     "private": false
+    },
+    {
+     "name": "translate",
+     "signature": "(pid: str, opts: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "translate_batch",
+     "signature": "(body: dict = Body(PydanticUndefined))",
+     "doc": "Modo local: lee varias páginas en tu PC y traduce todos sus textos en una sola consulta a la IA",
+     "private": false
+    },
+    {
+     "name": "translate_text",
+     "signature": "(body: dict = Body(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "translate_texts_ep",
+     "signature": "(body: dict = Body(PydanticUndefined))",
+     "doc": "Traduce textos ya detectados (y quizá corregidos a mano), de una o varias páginas, sin volver a leer",
+     "private": false
+    },
+    {
+     "name": "upload",
+     "signature": "(files: List[fastapi.datastructures.UploadFile] = File(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "upload_fonts",
+     "signature": "(files: List[fastapi.datastructures.UploadFile] = File(PydanticUndefined))",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "who",
+     "signature": "(request, call_next)",
+     "doc": "Quién pide (pestaña del navegador) y en qué proyecto trabaja: ver «varios usuarios a la vez».",
+     "private": false
+    }
+   ],
+   "classes": [
+    {
+     "name": "_DownloadJob",
+     "methods": [
+      {
+       "name": "poll",
+       "signature": "(self)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cleaner",
+   "doc": "Borrado del texto original de los globos (sin GPU, solo OpenCV).",
+   "functions": [
+    {
+     "name": "_bubble_shape",
+     "signature": "(filled, X0, Y0)",
+     "doc": "Ancho disponible del globo fila por fila, para que cada línea use el espacio real.",
+     "private": true
+    },
+    {
+     "name": "_char_size",
+     "signature": "(box, text)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_clean_bubble",
+     "signature": "(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=None)",
+     "doc": "Globo claro con borde: encuentra el globo que toca la caja y borra todo su texto.",
+     "private": true
+    },
+    {
+     "name": "_clean_inpaint",
+     "signature": "(img, x, y, w, h, poly=None)",
+     "doc": "Texto sobre dibujo: detecta trazos que contrastan y reconstruye el fondo.",
+     "private": true
+    },
+    {
+     "name": "_convexity",
+     "signature": "(filled)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_crop_patch",
+     "signature": "(roi_out, mask, X0, Y0)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_find_bubble",
+     "signature": "(gray, thr, bx0, by0, w, h, X0, Y0, X1, Y1, W, H)",
+     "doc": "Zona clara que toca la caja. Devuelve (white, comp, filled), None (no es globo) o \"leak\" (abierta).",
+     "private": true
+    },
+    {
+     "name": "_keep_near_box",
+     "signature": "(text, bx, by, w, h, gray=None)",
+     "doc": "Qué se borra dentro del globo: las letras, no el dibujo del globo.",
+     "private": true
+    },
+    {
+     "name": "_leaked_bubble",
+     "signature": "(filled, layout, box, W, H)",
+     "doc": "¿La zona clara es un globo de verdad o un escape (pelo, tablet, panel)?",
+     "private": true
+    },
+    {
+     "name": "_norm_box",
+     "signature": "(box, W, H)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_poly_tilt",
+     "signature": "(pts)",
+     "doc": "Inclinación del rectángulo más chico que encierra el contorno: (grados, centro, ancho, alto).",
+     "private": true
+    },
+    {
+     "name": "_split_region",
+     "signature": "(filled, X0, Y0, box, others)",
+     "doc": "Varios globos pegados forman una sola mancha blanca. Si hay otros textos (que no son parte del mismo",
+     "private": true
+    },
+    {
+     "name": "_tight_box",
+     "signature": "(box, W, H, pad=0.12)",
+     "doc": "Caja del texto con un margen proporcional, dentro de la página.",
+     "private": true
+    },
+    {
+     "name": "bubble_text",
+     "signature": "(img, box, others=())",
+     "doc": "Si la caja está dentro de un globo, devuelve (x, y, imagen_bgr_solo_texto, id_del_globo).",
+     "private": false
+    },
+    {
+     "name": "clean_art",
+     "signature": "(img, box, poly=None)",
+     "doc": "Borra letras dibujadas sobre el dibujo (onomatopeyas): siempre reconstruye el fondo, sin buscar globo.",
+     "private": false
+    },
+    {
+     "name": "clean_text",
+     "signature": "(img, box, others=(), poly=None, limit=None)",
+     "doc": "Borra el texto dentro de `box` (x, y, w, h en px).",
+     "private": false
+    },
+    {
+     "name": "group_items",
+     "signature": "(items)",
+     "doc": "Índices de los textos agrupados: [[i, j], [k], …] (juntos = mismo bloque de texto).",
+     "private": false
+    },
+    {
+     "name": "poly_crop",
+     "signature": "(img, poly)",
+     "doc": "Recorte de lo que está dentro del contorno (lo de afuera se pinta del color del fondo de adentro) y",
+     "private": false
+    },
+    {
+     "name": "poly_mask",
+     "signature": "(poly, X0, Y0, shape, grow=0)",
+     "doc": "Máscara (en coordenadas de la zona que empieza en X0, Y0) del contorno que dibujó el usuario.",
+     "private": false
+    },
+    {
+     "name": "poly_rect",
+     "signature": "(poly)",
+     "doc": "Caja sin girar (x, y, w, h) y grados del rectángulo girado que encierra el contorno.",
+     "private": false
+    },
+    {
+     "name": "read_image",
+     "signature": "(path)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "same_block",
+     "signature": "(a, b, ta='', tb='')",
+     "doc": "¿Son dos pedazos del mismo texto (columnas o líneas vecinas de un mismo globo)? Se juntan si están",
+     "private": false
+    },
+    {
+     "name": "write_png",
+     "signature": "(path, img)",
+     "doc": "",
+     "private": false
+    }
+   ],
+   "classes": []
+  },
+  {
+   "name": "llm",
+   "doc": "Motores de IA: detectan los globos, leen el texto y lo traducen en una sola llamada.",
+   "functions": [
+    {
+     "name": "_call",
+     "signature": "(eng, e, prompt, image=None, json_mode=True)",
+     "doc": "Llama al motor con reintentos y, si sigue saturado, prueba el modelo de respaldo.",
+     "private": true
+    },
+    {
+     "name": "_call_once",
+     "signature": "(eng, e, prompt, image=None, json_mode=True)",
+     "doc": "image = (b64, mime) o None. Devuelve el texto de la respuesta.",
+     "private": true
+    },
+    {
+     "name": "_cfg_with_model",
+     "signature": "(cfg, model)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_chatgpt",
+     "signature": "(e, prompt, image=None, json_mode=True)",
+     "doc": "Tu plan de ChatGPT (Plus/Pro) con «Sign in with ChatGPT»: no hay costo por token, cuenta para el límite del plan.",
+     "private": true
+    },
+    {
+     "name": "_clean_line",
+     "signature": "(t)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_convert",
+     "signature": "(items, e, scale, orig)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_engine_cfg",
+     "signature": "(cfg)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_find_items",
+     "signature": "(data)",
+     "doc": "Acepta variantes: {\"bubbles\": [...]}, una lista directa u otra clave con una lista.",
+     "private": true
+    },
+    {
+     "name": "_history_txt",
+     "signature": "(history)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_ollama_native",
+     "signature": "(e, prompt, image=None, json_mode=True)",
+     "doc": "API propia de Ollama: a diferencia de la compatible con OpenAI, permite fijar el tamaño del contexto",
+     "private": true
+    },
+    {
+     "name": "_parse_google",
+     "signature": "(data)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_pick",
+     "signature": "(it, *keys)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_raise_http",
+     "signature": "(r)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "build_page_prompt",
+     "signature": "(opts, coords, sent_size)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "build_sfx_prompt",
+     "signature": "(opts, coords, sent_size, extra='')",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "build_text_prompt",
+     "signature": "(text, opts)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "expressive",
+     "signature": "(tgt)",
+     "doc": "Regla para no perder la intención del diálogo: los signos expresivos del original se conservan.",
+     "private": false
+    },
+    {
+     "name": "find_sfx",
+     "signature": "(cfg, path, opts, log_path=None)",
+     "doc": "Solo las onomatopeyas de la página (para el modo local, donde el detector no las encuentra).",
+     "private": false
+    },
+    {
+     "name": "fix_open_marks",
+     "signature": "(t)",
+     "doc": "«¡!» o «¿?» vacíos (la IA copió los signos donde iban en japonés): el ¡ / ¿ va al comienzo de la frase.",
+     "private": false
+    },
+    {
+     "name": "google_translate",
+     "signature": "(text, src, tgt)",
+     "doc": "Google Translate gratuito (sin key). Rápido y sin límite práctico, pero sin contexto.",
+     "private": false
+    },
+    {
+     "name": "list_models",
+     "signature": "(cfg)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "parse_json",
+     "signature": "(text)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "prepare_image",
+     "signature": "(path, max_side=1600)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "read_and_translate",
+     "signature": "(cfg, image_b64, opts, history=(), model=None, mime='image/png')",
+     "doc": "La IA lee la imagen (sin OCR local) y traduce en la misma llamada. Devuelve (original, traducción).",
+     "private": false
+    },
+    {
+     "name": "read_crop",
+     "signature": "(cfg, image_b64, opts, mime='image/png')",
+     "doc": "La IA lee un recorte de la página (una onomatopeya o un texto que faltó) y lo traduce.",
+     "private": false
+    },
+    {
+     "name": "refine_translations",
+     "signature": "(cfg, origs, drafts, opts, labels=None)",
+     "doc": "Segunda pasada: la IA revisa su propia traducción (errores, nombres, naturalidad) antes de entregarla.",
+     "private": false
+    },
+    {
+     "name": "translate_blocks",
+     "signature": "(cfg, texts, opts, labels=None)",
+     "doc": "Traduce todos los textos de una página (o de varias, con `labels` = página de cada texto)",
+     "private": false
+    },
+    {
+     "name": "translate_line",
+     "signature": "(cfg, text, opts, history=(), model=None)",
+     "doc": "Traduce una línea de diálogo de juego / novela visual. Devuelve solo la traducción.",
+     "private": false
+    },
+    {
+     "name": "translate_page",
+     "signature": "(cfg, path, opts, log_path=None)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "translate_text",
+     "signature": "(cfg, text, opts)",
+     "doc": "",
+     "private": false
+    }
+   ],
+   "classes": [
+    {
+     "name": "Busy",
+     "methods": []
+    },
+    {
+     "name": "LLMError",
+     "methods": []
+    }
+   ]
+  },
+  {
+   "name": "local_reader",
+   "doc": "Modo local del traductor de manga: detector de texto + OCR en tu PC. La IA (o Google) solo traduce texto.",
+   "functions": [
+    {
+     "name": "_confident",
+     "signature": "(img, boxes)",
+     "doc": "Los bloques seguros pasan. Los dudosos solo si no pisan a uno seguro, no son dibujo (líneas finas)",
+     "private": true
+    },
+    {
+     "name": "_drop_dupes",
+     "signature": "(boxes)",
+     "doc": "El detector puede dar dos bloques que se pisan: una caja casi entera dentro de otra ya tomada",
+     "private": true
+    },
+    {
+     "name": "_drop_lines",
+     "signature": "(ink)",
+     "doc": "Quita trazos finos y largos (líneas del dibujo); las letras quedan.",
+     "private": true
+    },
+    {
+     "name": "_glyph_width",
+     "signature": "(ink)",
+     "doc": "Ancho típico de una letra: la mediana de las manchas compactas.",
+     "private": true
+    },
+    {
+     "name": "_line_art",
+     "signature": "(img, box)",
+     "doc": "¿La caja es dibujo (pelo, rayas) y no texto? En el texto casi no hay trazos largos y finos; en el",
+     "private": true
+    },
+    {
+     "name": "_looks_vertical",
+     "signature": "(pil_crop)",
+     "doc": "Un bloque ancho puede ser texto vertical de muchas columnas (un globo grande): columnas angostas",
+     "private": true
+    },
+    {
+     "name": "_overlap",
+     "signature": "(a, b)",
+     "doc": "Fracción del más chico de los dos rectángulos que pisa al otro.",
+     "private": true
+    },
+    {
+     "name": "_read_vl",
+     "signature": "(eng, img, src, rtl)",
+     "doc": "PaddleOCR-VL: se lee el recorte entero. Si hay bloques uno al lado del otro, se leen además por separado",
+     "private": true
+    },
+    {
+     "name": "_real_words",
+     "signature": "(text)",
+     "doc": "¿Parece texto de verdad? Al menos una palabra de 3 letras y casi todo letras (no «ERC :3 •»).",
+     "private": true
+    },
+    {
+     "name": "_runs",
+     "signature": "(mask1d, join=2, min_len=3)",
+     "doc": "Tramos seguidos con tinta en un perfil 1D: [[inicio, fin], …].",
+     "private": true
+    },
+    {
+     "name": "_single_column",
+     "signature": "(pil_crop)",
+     "doc": "¿El recorte es una sola columna de texto vertical?",
+     "private": true
+    },
+    {
+     "name": "_stacked_parts",
+     "signature": "(ink, c)",
+     "doc": "Partes de arriba / abajo de un grupo de columnas. Se buscan las columnas (franjas verticales de",
+     "private": true
+    },
+    {
+     "name": "_text_ink",
+     "signature": "(pil_crop)",
+     "doc": "Máscara de tinta del texto, sin el borde del globo (líneas largas que tocan el borde del recorte).",
+     "private": true
+    },
+    {
+     "name": "_vertical_chunks",
+     "signature": "(pil_crop, max_px=240)",
+     "doc": "Parte una columna vertical larga en trozos que manga-ocr lea bien.",
+     "private": true
+    },
+    {
+     "name": "_vl_words",
+     "signature": "(t)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "column_groups",
+     "signature": "(pil_crop)",
+     "doc": "Separa un bloque de texto vertical en grupos de columnas de tamaño parecido, de derecha a izquierda.",
+     "private": false
+    },
+    {
+     "name": "drop_contained",
+     "signature": "(boxes, frac=0.8)",
+     "doc": "Quita las cajas que están casi enteras dentro de otra más grande (el detector a veces repite).",
+     "private": false
+    },
+    {
+     "name": "find_panels",
+     "signature": "(img_bgr, size=1000, ink=200, min_area=0.015)",
+     "doc": "Las viñetas de la página: el blanco que entra desde el borde (márgenes y espacios entre viñetas, también los",
+     "private": false
+    },
+    {
+     "name": "google_batch",
+     "signature": "(texts, src, tgt)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "merge_detections",
+     "signature": "(new, old, frac=0.3)",
+     "doc": "Los bloques del detector nuevo, más los del anterior que el nuevo no encontró (no pisan a ninguno).",
+     "private": false
+    },
+    {
+     "name": "order_panels",
+     "signature": "(P, rtl=True, tol=0.15)",
+     "doc": "Viñetas en orden de lectura: filas de arriba a abajo (se corta donde ninguna viñeta cruza) y cada fila de",
+     "private": false
+    },
+    {
+     "name": "read_block",
+     "signature": "(pil_crop, src, cfg=None, zone=False)",
+     "doc": "Lee un recorte. zone=True: lo pidió «Leer zona» (en Configuración se puede usar PaddleOCR-VL solo ahí).",
+     "private": false
+    },
+    {
+     "name": "read_image",
+     "signature": "(path)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "read_page",
+     "signature": "(path, opts, cfg, status=<function <lambda> at 0x000001E9BBB70220>, translate=True)",
+     "doc": "Devuelve [{box, kind, orig, text}] como llm.translate_page, pero detectando y leyendo en local.",
+     "private": false
+    },
+    {
+     "name": "reading_order",
+     "signature": "(boxes, H, rtl=True, img=None)",
+     "doc": "Orden de lectura. Con la imagen: viñeta por viñeta (ver find_panels / order_panels) y, dentro de cada una,",
+     "private": false
+    },
+    {
+     "name": "reading_rtl",
+     "signature": "(cfg, src)",
+     "doc": "Sentido de lectura de la obra (serie o capítulo): manga de derecha a izquierda; cómic, manhwa y webtoon de",
+     "private": false
+    },
+    {
+     "name": "split_block",
+     "signature": "(img, box)",
+     "doc": "El detector a veces entrega en un solo bloque el texto de varios globos pegados (un globo con varias",
+     "private": false
+    },
+    {
+     "name": "tight_crop",
+     "signature": "(pil_crop)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "translate_texts",
+     "signature": "(cfg, texts, opts, labels=None)",
+     "doc": "Traduce una lista de textos. Con IA: una sola solicitud. Con Google: en lote.",
+     "private": false
+    }
+   ],
+   "classes": [
+    {
+     "name": "BubbleDetector",
+     "methods": [
+      {
+       "name": "detect",
+       "signature": "(self, img_bgr, conf_thresh=0.4)"
+      },
+      {
+       "name": "load",
+       "signature": "(self, status=<function BubbleDetector.<lambda> at 0x000001E9BBB76FC0>)"
+      }
+     ]
+    },
+    {
+     "name": "TextDetector",
+     "methods": [
+      {
+       "name": "_prepare_model",
+       "signature": "(self, status)"
+      },
+      {
+       "name": "detect",
+       "signature": "(self, img_bgr, conf_thresh=0.4, nms_thresh=0.35)"
+      },
+      {
+       "name": "load",
+       "signature": "(self, status=<function TextDetector.<lambda> at 0x000001E9BBB76D40>)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ocr",
+   "doc": "OCR local del traductor de manga: manga-ocr (japonés) y, para los demás idiomas, el OCR de Windows",
+   "functions": [
+    {
+     "name": "_clean_for_ocr",
+     "signature": "(img)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_die_with_parent",
+     "signature": "()",
+     "doc": "Linux: llama-server se cierra solo si este programa muere (PR_SET_PDEATHSIG).",
+     "private": true
+    },
+    {
+     "name": "_drop_loops",
+     "signature": "(t)",
+     "doc": "Los modelos de visión a veces repiten un renglón sin parar: se deja una sola vez.",
+     "private": true
+    },
+    {
+     "name": "_fix_homoglyphs",
+     "signature": "(line, script)",
+     "doc": "«HAM НАДО» -> «НАМ НАДО»: si la línea es casi toda cirílica/griega, las palabras hechas solo de",
+     "private": true
+    },
+    {
+     "name": "_http_why",
+     "signature": "(err)",
+     "doc": "Motivo corto de un error de red (sin la URL entera).",
+     "private": true
+    },
+    {
+     "name": "_is_light_text",
+     "signature": "(arr)",
+     "doc": "True si el texto es claro sobre fondo oscuro (lo típico de los cuadros de diálogo).",
+     "private": true
+    },
+    {
+     "name": "_run_async",
+     "signature": "(op)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_runs",
+     "signature": "(mask)",
+     "doc": "Tramos seguidos de True: [(desde, hasta), …].",
+     "private": true
+    },
+    {
+     "name": "_word_spans",
+     "signature": "(rgb)",
+     "doc": "Columnas de cada palabra de una línea (texto oscuro sobre claro): se corta donde hay un hueco",
+     "private": true
+    },
+    {
+     "name": "clean_for_ocr",
+     "signature": "(img, info=False)",
+     "doc": "Deja en el recorte solo lo que parece letra: quita las rayas finas y largas (líneas de velocidad o de",
+     "private": false
+    },
+    {
+     "name": "clean_ocr",
+     "signature": "(t)",
+     "doc": "Arreglos típicos de manga-ocr: puntos sueltos -> puntos suspensivos.",
+     "private": false
+    },
+    {
+     "name": "prep_for_ocr",
+     "signature": "(img, invert='auto')",
+     "doc": "manga-ocr espera texto oscuro sobre fondo claro: invierte si hace falta y agranda texto chico.",
+     "private": false
+    },
+    {
+     "name": "segment_lines",
+     "signature": "(img, invert='auto')",
+     "doc": "Separa un cuadro de texto horizontal en líneas (manga-ocr lee bien una línea, mal un bloque).",
+     "private": false
+    },
+    {
+     "name": "side_blocks",
+     "signature": "(img, rtl=False)",
+     "doc": "Bloques de texto puestos uno al lado del otro dentro de un globo (p. ej. «IT'S NOA ♡» a la izquierda y",
+     "private": false
+    },
+    {
+     "name": "text_engine",
+     "signature": "()",
+     "doc": "El lector de texto de este sistema para los idiomas que no son japonés.",
+     "private": false
+    },
+    {
+     "name": "text_reader",
+     "signature": "(src, pref='auto', zone=False)",
+     "doc": "El lector para un idioma que no es japonés, según Configuración:",
+     "private": false
+    }
+   ],
+   "classes": [
+    {
+     "name": "MangaOcrEngine",
+     "methods": [
+      {
+       "name": "load",
+       "signature": "(self)"
+      },
+      {
+       "name": "read",
+       "signature": "(self, img, invert='auto')"
+      },
+      {
+       "name": "read_block",
+       "signature": "(self, img, invert='auto')"
+      }
+     ]
+    },
+    {
+     "name": "PaddleVlEngine",
+     "methods": [
+      {
+       "name": "_llama_asset",
+       "signature": "(assets)"
+      },
+      {
+       "name": "has_model",
+       "signature": "()"
+      },
+      {
+       "name": "read",
+       "signature": "(self, img, src='en', invert='auto', with_score=False)"
+      },
+      {
+       "name": "server_path",
+       "signature": "()"
+      }
+     ]
+    },
+    {
+     "name": "RapidOcrEngine",
+     "methods": [
+      {
+       "name": "_catalog",
+       "signature": "()"
+      },
+      {
+       "name": "_engine",
+       "signature": "(self, src)"
+      },
+      {
+       "name": "_rec",
+       "signature": "(eng, arr, with_score=False)"
+      },
+      {
+       "name": "available",
+       "signature": "()"
+      },
+      {
+       "name": "files_for",
+       "signature": "(src)"
+      },
+      {
+       "name": "read",
+       "signature": "(self, img, src='ko', invert='auto', with_score=False)"
+      }
+     ]
+    },
+    {
+     "name": "WindowsOcrEngine",
+     "methods": [
+      {
+       "name": "_api",
+       "signature": "()"
+      },
+      {
+       "name": "_engine",
+       "signature": "(self, src)"
+      },
+      {
+       "name": "pick_tag",
+       "signature": "(tags, src)"
+      },
+      {
+       "name": "read",
+       "signature": "(self, img, src='ja', invert='auto')"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lama",
+   "doc": "Borrado con IA: LaMa (big-lama en ONNX) reconstruye el dibujo debajo del texto.",
+   "functions": [
+    {
+     "name": "_run",
+     "signature": "(crop_bgr, crop_mask)",
+     "doc": "crop_bgr y crop_mask del mismo tamaño -> imagen reconstruida (mismo tamaño).",
+     "private": true
+    },
+    {
+     "name": "available",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "inpaint",
+     "signature": "(img, mask, status=<function <lambda> at 0x000001E9BB333D80>)",
+     "doc": "Reconstruye las zonas marcadas en `mask` (uint8, mismo tamaño que img). Devuelve una copia de img.",
+     "private": false
+    },
+    {
+     "name": "load",
+     "signature": "(status=<function <lambda> at 0x000001E9BAEE6E80>)",
+     "doc": "",
+     "private": false
+    }
+   ],
+   "classes": []
+  },
+  {
+   "name": "brushes",
+   "doc": "Pinceles: importa pinceles de Krita (.kpp, .bundle), GIMP (.gbr, .gih), Photoshop (.abr) e imágenes",
+   "functions": [
+    {
+     "name": "_abr_image",
+     "signature": "(data, pos, compression, top, left, bottom, right, depth)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_alpha_tip",
+     "signature": "(mask)",
+     "doc": "Máscara en escala de grises donde el valor es la opacidad (gbr, abr).",
+     "private": true
+    },
+    {
+     "name": "_curve",
+     "signature": "(txt)",
+     "doc": "'0,0;0.5,0.8;1,1;' -> [[0,0],[0.5,0.8],[1,1]]",
+     "private": true
+    },
+    {
+     "name": "_curve_k",
+     "signature": "(txt)",
+     "doc": "'0,0;0.5,0.8,is_corner;1,1;' -> [[0,0],[0.5,0.8,1],[1,1]] (con la marca de esquina de Krita).",
+     "private": true
+    },
+    {
+     "name": "_decode_maybe_twice",
+     "signature": "(b64)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_f",
+     "signature": "(v, d=0.0)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_fit",
+     "signature": "(im)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_inv_norm",
+     "signature": "(q)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_is_gray",
+     "signature": "(im)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_k_dyn",
+     "signature": "(ps, notes)",
+     "doc": "Todas las opciones con curva que el motor sabe usar.",
+     "private": true
+    },
+    {
+     "name": "_k_extras",
+     "signature": "(ps, notes)",
+     "doc": "Modo de pintura, aerógrafo, nitidez, origen del color.",
+     "private": true
+    },
+    {
+     "name": "_k_smudge",
+     "signature": "(ps, notes)",
+     "doc": "Mezcla de color de Krita (KisColorSmudgeOp): largo de la mezcla, cuánto color pone y radio de la mezcla.",
+     "private": true
+    },
+    {
+     "name": "_k_tip",
+     "signature": "(ps, res, notes)",
+     "doc": "Punta, tamaño, espaciado y ángulo de «brush_definition» (del pincel o del de máscara).",
+     "private": true
+    },
+    {
+     "name": "_kopt",
+     "signature": "(ps, opt, rng=(0.0, 1.0), checkable=True, notes=None)",
+     "doc": "Una opción con curva de Krita (Tamaño, Opacidad…): None si está apagada.",
+     "private": true
+    },
+    {
+     "name": "_manifest_tags",
+     "signature": "(z)",
+     "doc": "Etiquetas que trae un .bundle de Krita para cada pincel (META-INF/manifest.xml).",
+     "private": true
+    },
+    {
+     "name": "_myb_curve",
+     "signature": "(pts, x)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_nice",
+     "signature": "(name)",
+     "doc": "'a)_Eraser_Circle' -> 'a) Eraser Circle' (como lo muestra Krita)",
+     "private": true
+    },
+    {
+     "name": "_noise",
+     "signature": "(n, seed, octaves=5, base=4, persist=0.55)",
+     "doc": "Ruido fractal 0-1 (n×n, se repite en los bordes) para generar puntas y granos.",
+     "private": true
+    },
+    {
+     "name": "_other_resource",
+     "signature": "(name)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_pc_curve",
+     "signature": "(pts, strength)",
+     "doc": "Curva de Procreate («{x, y}») con su fuerza: a fuerza s, el valor va de (1 - s) a 1 (como el deslizador).",
+     "private": true
+    },
+    {
+     "name": "_pc_generated",
+     "signature": "(kind, name)",
+     "doc": "Las puntas y granos «de serie» de Procreate vienen dentro de la app, no en el archivo. Se genera uno",
+     "private": true
+    },
+    {
+     "name": "_pc_settings",
+     "signature": "(raw)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_rle_rows",
+     "signature": "(data, pos, height, width)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_sensors",
+     "signature": "(txt, use_curve=True, common=None)",
+     "doc": "Lee los sensores de una opción (presión, velocidad, dirección, azar…). Una opción puede tener varios",
+     "private": true
+    },
+    {
+     "name": "_sensors_k",
+     "signature": "(txt)",
+     "doc": "Sensores de una opción tal como los lee Krita 5 (KisKritaSensorPack::read). Devuelve (lista, curva común).",
+     "private": true
+    },
+    {
+     "name": "_store_png",
+     "signature": "(im)",
+     "doc": "Guarda una imagen en tips/ (sin repetir: el nombre es el md5) y devuelve su URL.",
+     "private": true
+    },
+    {
+     "name": "_tag_name",
+     "signature": "(t)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_tip_from_file",
+     "signature": "(fname, raw, notes, mode, scale, mid=None)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_tip_preset",
+     "signature": "(name, group, source, tip, spacing=0.1)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "brush_tags",
+     "signature": "(d, b)",
+     "doc": "Etiquetas de un pincel: las puestas a mano, o las que trajo su paquete.",
+     "private": false
+    },
+    {
+     "name": "import_file",
+     "signature": "(filename, data, extra=None)",
+     "doc": "Devuelve (pinceles nuevos, avisos). extra: {nombre de archivo: bytes} subidos junto con este",
+     "private": false
+    },
+    {
+     "name": "init",
+     "signature": "(data_dir)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "krita_tag_db",
+     "signature": "()",
+     "doc": "El resourcecache.sqlite de Krita 5 de este usuario (o None).",
+     "private": false
+    },
+    {
+     "name": "light_tip",
+     "signature": "(im)",
+     "doc": "Punta de «conservar luminosidad»: se guarda en grises (con su transparencia); el editor le pone el",
+     "private": false
+    },
+    {
+     "name": "load",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "load_tags",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "mask_tip",
+     "signature": "(im)",
+     "doc": "Punta usada como máscara: lo oscuro y opaco pinta. Se guarda como negro con transparencia.",
+     "private": false
+    },
+    {
+     "name": "read_abr",
+     "signature": "(data)",
+     "doc": "Devuelve la lista de puntas (imágenes en escala de grises: el valor es la opacidad).",
+     "private": false
+    },
+    {
+     "name": "read_gbr",
+     "signature": "(data, pos=0)",
+     "doc": "Devuelve (imagen, es_mascara, nombre, espaciado 0-1, posición siguiente).",
+     "private": false
+    },
+    {
+     "name": "read_gih",
+     "signature": "(data)",
+     "doc": "Pincel animado de GIMP: varias puntas. Devuelve (imágenes, nombre, espaciado, selección).",
+     "private": false
+    },
+    {
+     "name": "read_kpp",
+     "signature": "(data, resources, group, notes_extra=())",
+     "doc": "resources: {nombre de archivo (en minúsculas): bytes} con las puntas y texturas del bundle.",
+     "private": false
+    },
+    {
+     "name": "read_krita_tags",
+     "signature": "(path)",
+     "doc": "Lee (sin tocar el original: se copia) las etiquetas de pinceles de la base de recursos de Krita 5.",
+     "private": false
+    },
+    {
+     "name": "read_myb",
+     "signature": "(data, name, prev=None)",
+     "doc": "Pincel de MyPaint -> pincel propio. prev: bytes de <nombre>_prev.png (el ícono que trae Krita).",
+     "private": false
+    },
+    {
+     "name": "read_procreate",
+     "signature": "(files, prefix, group)",
+     "doc": "files: {ruta dentro del zip: bytes}; prefix: carpeta del pincel ('' en un .brush suelto).",
+     "private": false
+    },
+    {
+     "name": "read_source",
+     "signature": "(name)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "read_svg",
+     "signature": "(data)",
+     "doc": "Como Krita (KisSvgBrush): dibuja el SVG con Qt a 1000 px de ancho sobre blanco y lo pasa a grises.",
+     "private": false
+    },
+    {
+     "name": "resources_in_use",
+     "signature": "(items)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "save",
+     "signature": "(items)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "save_source",
+     "signature": "(fname, data)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "save_tags",
+     "signature": "(d)",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "tags_op",
+     "signature": "(d, op, items)",
+     "doc": "Aplica un cambio a las etiquetas. items: los pinceles importados (para las etiquetas de su paquete).",
+     "private": false
+    },
+    {
+     "name": "tip_from_images",
+     "signature": "(images, mode=None, select='constant', mid=None)",
+     "doc": "images: lista de (imagen PIL, es_mascara_de_opacidad). Devuelve la parte \"tip\" del pincel.",
+     "private": false
+    }
+   ],
+   "classes": [
+    {
+     "name": "_Res",
+     "methods": [
+      {
+       "name": "get",
+       "signature": "(self, key, default=None)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "addons",
+   "doc": "Sistema de complementos (plugins) de Traductor de manga · Craft Solo.",
+   "functions": [
+    {
+     "name": "_add_event",
+     "signature": "(app, name: 'str', fn: 'Callable')",
+     "doc": "Compatible con FastAPI viejo (add_event_handler) y nuevo (router.on_startup).",
+     "private": true
+    },
+    {
+     "name": "_read_json",
+     "signature": "(path: 'Path', default)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_write_json",
+     "signature": "(path: 'Path', data)",
+     "doc": "",
+     "private": true
+    }
+   ],
+   "classes": [
+    {
+     "name": "AddonAPI",
+     "methods": [
+      {
+       "name": "add_shutdown",
+       "signature": "(self, fn: 'Callable')"
+      },
+      {
+       "name": "add_startup",
+       "signature": "(self, fn: 'Callable')"
+      },
+      {
+       "name": "asset",
+       "signature": "(self, rel: 'str') -> 'str'"
+      },
+      {
+       "name": "config",
+       "signature": "(self, defaults: 'dict | None' = None) -> 'dict'"
+      },
+      {
+       "name": "config_path",
+       "signature": "(self) -> 'Path'"
+      },
+      {
+       "name": "delete",
+       "signature": "(self, path: 'str', **kwargs)"
+      },
+      {
+       "name": "emit",
+       "signature": "(self, name: 'str', *args, **kwargs)"
+      },
+      {
+       "name": "get",
+       "signature": "(self, path: 'str', **kwargs)"
+      },
+      {
+       "name": "hook",
+       "signature": "(self, name: 'str', fn: 'Callable', priority: 'int' = 100)"
+      },
+      {
+       "name": "log",
+       "signature": "(self, *args)"
+      },
+      {
+       "name": "module",
+       "signature": "(self, name)"
+      },
+      {
+       "name": "override",
+       "signature": "(self, module, attr: 'str', value)"
+      },
+      {
+       "name": "patch_source",
+       "signature": "(self, relpath: 'str', find: 'str', replace: 'str', count: 'int' = 1)"
+      },
+      {
+       "name": "post",
+       "signature": "(self, path: 'str', **kwargs)"
+      },
+      {
+       "name": "put",
+       "signature": "(self, path: 'str', **kwargs)"
+      },
+      {
+       "name": "restore",
+       "signature": "(self)"
+      },
+      {
+       "name": "route",
+       "signature": "(self, path: 'str', handler: 'Callable | None' = None, methods=('GET',), **kwargs)"
+      },
+      {
+       "name": "save_config",
+       "signature": "(self, data: 'dict')"
+      },
+      {
+       "name": "wrap",
+       "signature": "(self, module, attr: 'str', wrapper: 'Callable', name: 'str | None' = None)"
+      }
+     ]
+    },
+    {
+     "name": "AddonManager",
+     "methods": [
+      {
+       "name": "_enabled_state",
+       "signature": "(self) -> 'dict'"
+      },
+      {
+       "name": "_is_enabled",
+       "signature": "(self, aid: 'str') -> 'bool'"
+      },
+      {
+       "name": "_load_one",
+       "signature": "(self, meta: 'dict', info: 'dict')"
+      },
+      {
+       "name": "_register_admin",
+       "signature": "(self)"
+      },
+      {
+       "name": "_save_enabled",
+       "signature": "(self, aid: 'str', enabled: 'bool')"
+      },
+      {
+       "name": "discover",
+       "signature": "(self) -> 'dict[str, dict]'"
+      },
+      {
+       "name": "emit",
+       "signature": "(self, name: 'str', *args, **kwargs)"
+      },
+      {
+       "name": "hook",
+       "signature": "(self, name: 'str', fn: 'Callable', priority: 'int' = 100)"
+      },
+      {
+       "name": "load",
+       "signature": "(self)"
+      },
+      {
+       "name": "on_shutdown",
+       "signature": "(self, fn: 'Callable')"
+      },
+      {
+       "name": "on_startup",
+       "signature": "(self, fn: 'Callable')"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sysfonts",
+   "doc": "Fuentes instaladas en el computador: se buscan en las carpetas de fuentes del sistema y se leen sus nombres",
+   "functions": [
+    {
+     "name": "_extract",
+     "signature": "(data, off)",
+     "doc": "Arma una fuente sola con las tablas de una cara de la colección.",
+     "private": true
+    },
+    {
+     "name": "_face_info",
+     "signature": "(data, off)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_names",
+     "signature": "(data, start, length)",
+     "doc": "Nombres de la tabla «name»: {id: texto}, prefiriendo los de Windows en inglés.",
+     "private": true
+    },
+    {
+     "name": "_read_head",
+     "signature": "(path, size=None)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_scan_data",
+     "signature": "(data)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_scan_file",
+     "signature": "(path)",
+     "doc": "Caras de un archivo: [(índice en la colección o -1, info)].",
+     "private": true
+    },
+    {
+     "name": "_tables",
+     "signature": "(data, off)",
+     "doc": "Tabla de contenidos de una fuente (sfnt) que empieza en `off`: {etiqueta: (inicio, largo)}.",
+     "private": true
+    },
+    {
+     "name": "_u16",
+     "signature": "(b, o)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_u32",
+     "signature": "(b, o)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "face_bytes",
+     "signature": "(fid)",
+     "doc": "El archivo de una cara, listo para el navegador (una cara sacada de una colección es una fuente aparte).",
+     "private": false
+    },
+    {
+     "name": "font_dirs",
+     "signature": "()",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "scan",
+     "signature": "(force=False)",
+     "doc": "Lista de familias [{family, faces: [{id, weight, italic}]}], recalculada solo si cambian las carpetas.",
+     "private": false
+    }
+   ],
+   "classes": []
+  },
+  {
+   "name": "chatgpt_auth",
+   "doc": "Usar tu plan de ChatGPT (Plus o Pro) para traducir, con el inicio de sesión oficial «Sign in with ChatGPT»",
+   "functions": [
+    {
+     "name": "_abrir",
+     "signature": "(req, timeout)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_b64d",
+     "signature": "(s)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_b64e",
+     "signature": "(b)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_completar",
+     "signature": "(q)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_contexto_ssl",
+     "signature": "()",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_escribir",
+     "signature": "(ruta: pathlib._local.Path, datos)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_host_id",
+     "signature": "()",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_http_json",
+     "signature": "(url, form=None, cabeceras=None, timeout=30)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_leer",
+     "signature": "(ruta: pathlib._local.Path)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_oidc",
+     "signature": "()",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_validar_id_token",
+     "signature": "(tok, client_id, nonce)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "_verificar_rs256",
+     "signature": "(mensaje, firma, jwk)",
+     "doc": "",
+     "private": true
+    },
+    {
+     "name": "conectar",
+     "signature": "(abrir_navegador=True) -> str",
+     "doc": "Abre el navegador del PC para iniciar sesión. Devuelve la URL (por si no se abre sola).",
+     "private": false
+    },
+    {
+     "name": "desconectar",
+     "signature": "() -> bool",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "estado",
+     "signature": "() -> dict",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "modelos",
+     "signature": "() -> list",
+     "doc": "",
+     "private": false
+    },
+    {
+     "name": "responder",
+     "signature": "(modelo: str, prompt: str, image=None, json_mode=True, timeout=None) -> str",
+     "doc": "Una respuesta de texto (o JSON) del modelo. image = (b64, mime) o None.",
+     "private": false
+    },
+    {
+     "name": "token",
+     "signature": "() -> str",
+     "doc": "",
+     "private": false
+    }
+   ],
+   "classes": [
+    {
+     "name": "_Callback",
+     "methods": [
+      {
+       "name": "address_string",
+       "signature": "(self)"
+      },
+      {
+       "name": "date_time_string",
+       "signature": "(self, timestamp=None)"
+      },
+      {
+       "name": "do_GET",
+       "signature": "(self)"
+      },
+      {
+       "name": "end_headers",
+       "signature": "(self)"
+      },
+      {
+       "name": "finish",
+       "signature": "(self)"
+      },
+      {
+       "name": "flush_headers",
+       "signature": "(self)"
+      },
+      {
+       "name": "handle",
+       "signature": "(self)"
+      },
+      {
+       "name": "handle_expect_100",
+       "signature": "(self)"
+      },
+      {
+       "name": "handle_one_request",
+       "signature": "(self)"
+      },
+      {
+       "name": "log_date_time_string",
+       "signature": "(self)"
+      },
+      {
+       "name": "log_error",
+       "signature": "(self, format, *args)"
+      },
+      {
+       "name": "log_message",
+       "signature": "(self, *a)"
+      },
+      {
+       "name": "log_request",
+       "signature": "(self, code='-', size='-')"
+      },
+      {
+       "name": "parse_request",
+       "signature": "(self)"
+      },
+      {
+       "name": "send_error",
+       "signature": "(self, code, message=None, explain=None)"
+      },
+      {
+       "name": "send_header",
+       "signature": "(self, keyword, value)"
+      },
+      {
+       "name": "send_response",
+       "signature": "(self, code, message=None)"
+      },
+      {
+       "name": "send_response_only",
+       "signature": "(self, code, message=None)"
+      },
+      {
+       "name": "setup",
+       "signature": "(self)"
+      },
+      {
+       "name": "version_string",
+       "signature": "(self)"
+      }
+     ]
+    },
+    {
+     "name": "ErrorChatGPT",
+     "methods": []
+    },
+    {
+     "name": "LimiteDeUso",
+     "methods": []
+    },
+    {
+     "name": "Saturado",
+     "methods": []
+    }
+   ]
+  }
+ ]
+}

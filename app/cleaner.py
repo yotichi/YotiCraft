@@ -1,0 +1,621 @@
+"""Borrado del texto original de los globos (sin GPU, solo OpenCV)."""
+import math
+
+import cv2
+import numpy as np
+
+
+def read_image(path):
+    # np.fromfile + imdecode funciona con rutas con tildes en Windows (cv2.imread no)
+    data = np.fromfile(str(path), dtype=np.uint8)
+    img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError(f"No se pudo leer la imagen: {path}")
+    return img
+
+
+def write_png(path, img):
+    ok, buf = cv2.imencode(".png", img)
+    if not ok:
+        raise ValueError("No se pudo codificar PNG")
+    buf.tofile(str(path))
+
+
+def _norm_box(box, W, H):
+    x, y, w, h = [int(round(float(v))) for v in box]
+    x = max(0, min(x, W - 2))
+    y = max(0, min(y, H - 2))
+    w = max(2, min(w, W - x))
+    h = max(2, min(h, H - y))
+    return x, y, w, h
+
+
+def poly_mask(poly, X0, Y0, shape, grow=0):
+    """Máscara (en coordenadas de la zona que empieza en X0, Y0) del contorno que dibujó el usuario."""
+    m = np.zeros(shape[:2], np.uint8)
+    pts = np.array([[int(round(px - X0)), int(round(py - Y0))] for px, py in poly], np.int32)
+    cv2.fillPoly(m, [pts], 1)
+    if grow:
+        m = cv2.dilate(m, np.ones((2 * grow + 1, 2 * grow + 1), np.uint8))
+    return m
+
+
+MIN_TILT = 6.0
+
+
+def _poly_tilt(pts):
+    """Inclinación del rectángulo más chico que encierra el contorno: (grados, centro, ancho, alto).
+    Grados entre -45 y 45, positivo = girado en el sentido del reloj (en la página, con y hacia abajo);
+    ancho y alto son los del rectángulo derecho (sin girar)."""
+    box = cv2.boxPoints(cv2.minAreaRect(np.asarray(pts, np.float32)))
+    dx, dy = box[1] - box[0]
+    t = math.degrees(math.atan2(dy, dx))
+    while t > 45:
+        t -= 90
+    while t <= -45:
+        t += 90
+    c = box.mean(0)
+    th = math.radians(t)
+    ux, vx = np.array([math.cos(th), math.sin(th)]), np.array([-math.sin(th), math.cos(th)])
+    q = np.asarray(pts, np.float32) - c
+    pu, pv = q @ ux, q @ vx
+    return t, (float(c[0]), float(c[1])), float(pu.max() - pu.min()), float(pv.max() - pv.min())
+
+
+def poly_crop(img, poly):
+    """Recorte de lo que está dentro del contorno (lo de afuera se pinta del color del fondo de adentro) y
+    enderezado según la inclinación del contorno. Devuelve (recorte, grados): grados = cuánto está girado
+    el texto en la página (positivo = en el sentido del reloj, como el giro de los textos del editor)."""
+    pts = np.array(poly, np.float32)
+    x, y, w, h = cv2.boundingRect(pts)
+    pad = 6
+    H, W = img.shape[:2]
+    X0, Y0, X1, Y1 = max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad)
+    roi = img[Y0:Y1, X0:X1].copy()
+    m = poly_mask(poly, X0, Y0, roi.shape)
+    inner = m - cv2.erode(m, np.ones((7, 7), np.uint8))
+    color = np.median(roi[inner == 1], axis=0) if inner.any() else np.array([255, 255, 255])
+    roi[m == 0] = color.astype(np.uint8)
+    t = _poly_tilt(pts)[0]
+    if abs(t) < MIN_TILT:  # un lazo a mano nunca sale perfecto: menos que esto cuenta como derecho
+        return roi, 0.0
+    cx, cy = roi.shape[1] / 2, roi.shape[0] / 2
+    M = cv2.getRotationMatrix2D((cx, cy), t, 1.0)  # positivo = contra el reloj: deshace la inclinación
+    cos, sin = abs(M[0, 0]), abs(M[0, 1])
+    nw, nh = int(roi.shape[0] * sin + roi.shape[1] * cos) + 2, int(roi.shape[0] * cos + roi.shape[1] * sin) + 2
+    M[0, 2] += nw / 2 - cx
+    M[1, 2] += nh / 2 - cy
+    out = cv2.warpAffine(roi, M, (nw, nh), flags=cv2.INTER_CUBIC, borderValue=tuple(float(c) for c in color))
+    q = cv2.transform((pts - np.float32([X0, Y0])).reshape(-1, 1, 2), M).reshape(-1, 2)
+    a, b, c, d = cv2.boundingRect(q.astype(np.float32))
+    out = out[max(0, b - 4):b + d + 4, max(0, a - 4):a + c + 4]
+    return out, float(t)
+
+
+def poly_rect(poly):
+    """Caja sin girar (x, y, w, h) y grados del rectángulo girado que encierra el contorno."""
+    t, (cx, cy), w, h = _poly_tilt(poly)
+    return (cx - w / 2, cy - h / 2, w, h), float(t)
+
+
+def clean_art(img, box, poly=None):
+    """Borra letras dibujadas sobre el dibujo (onomatopeyas): siempre reconstruye el fondo, sin buscar globo."""
+    H, W = img.shape[:2]
+    return _clean_inpaint(img, *_norm_box(box, W, H), poly=poly)
+
+
+def clean_text(img, box, others=(), poly=None, limit=None):
+    """Borra el texto dentro de `box` (x, y, w, h en px).
+    `limit` (x, y, w, h): la zona que marcó el usuario («Leer zona»); el globo no se extiende más allá.
+
+    Devuelve dict con:
+      patch: (x, y, imagen_bgr) o None si no había nada que borrar
+      layout: (x, y, w, h) zona recomendada para escribir la traducción
+      method: 'bubble' | 'inpaint'
+    """
+    H, W = img.shape[:2]
+    x, y, w, h = _norm_box(box, W, H)
+    res = _clean_bubble(img, x, y, w, h, others=others, poly=poly, limit=limit)
+    if res is None:
+        res = _clean_inpaint(img, x, y, w, h, poly=poly)
+    return res
+
+
+def _crop_patch(roi_out, mask, X0, Y0):
+    ys, xs = np.nonzero(mask)
+    if len(xs) == 0:
+        return None
+    a0, a1 = xs.min(), xs.max() + 1
+    b0, b1 = ys.min(), ys.max() + 1
+    return (int(X0 + a0), int(Y0 + b0), roi_out[b0:b1, a0:a1].copy())
+
+
+def _split_region(filled, X0, Y0, box, others):
+    """Varios globos pegados forman una sola mancha blanca. Si hay otros textos (que no son parte del mismo
+    bloque: eso lo decide group_items) dentro de la misma mancha, cada texto se queda con la parte de la
+    mancha que tiene más cerca. Devuelve la parte de `box` (o `filled` entero si no hay otros textos)."""
+    if not others:
+        return filled
+    rh, rw = filled.shape
+
+    def rect(b):
+        bx, by, bw, bh = [int(round(float(v))) for v in b]
+        m = np.zeros_like(filled)
+        m[max(0, by - Y0):max(0, by - Y0 + bh), max(0, bx - X0):max(0, bx - X0 + bw)] = 1
+        return m, max(1, bw * bh)
+
+    me, _ = rect(box)
+    if not (me & filled).any():
+        return filled
+    dists = []
+    for o in others:
+        m, area = rect(o)
+        if (m & filled).sum() < 0.2 * area or (m & me).sum() > 0.5 * m.sum():
+            continue  # está en otro globo, o es el mismo texto
+        dists.append(cv2.distanceTransform(1 - m, cv2.DIST_L2, 3))
+    if not dists:
+        return filled
+    mine = cv2.distanceTransform(1 - me, cv2.DIST_L2, 3)
+    reach = 0.45 * max(float(box[2]), float(box[3])) + 12  # una parte no se aleja mucho de su texto
+    region = ((mine <= np.minimum.reduce(dists)) & (mine <= reach) & (filled == 1)).astype(np.uint8)
+    # solo la parte conectada a este texto (por si el reparto deja pedacitos sueltos)
+    n, lab = cv2.connectedComponents(region)
+    if n > 2:
+        hits = np.bincount(lab[(me & region) == 1], minlength=n)
+        hits[0] = 0
+        region = (lab == int(np.argmax(hits))).astype(np.uint8)
+    return region if region.sum() < 0.97 * filled.sum() else filled
+
+
+def _char_size(box, text):
+    n = max(1, len("".join((text or "").split())))
+    bw, bh = float(box[2]), float(box[3])
+    return max(6.0, min(min(bw, bh), (bw * bh / (n * 1.25)) ** 0.5))
+
+
+def same_block(a, b, ta="", tb=""):
+    """¿Son dos pedazos del mismo texto (columnas o líneas vecinas de un mismo globo)? Se juntan si están
+    alineados y la separación entre ellos es menor que el tamaño de una letra."""
+    ax1, ay1, bx1, by1 = a[0] + a[2], a[1] + a[3], b[0] + b[2], b[1] + b[3]
+    gx = max(0, max(a[0], b[0]) - min(ax1, bx1))
+    gy = max(0, max(a[1], b[1]) - min(ay1, by1))
+    ox = max(0, min(ax1, bx1) - max(a[0], b[0])) / max(1, min(a[2], b[2]))
+    oy = max(0, min(ay1, by1) - max(a[1], b[1])) / max(1, min(a[3], b[3]))
+    c = min(_char_size(a, ta), _char_size(b, tb))
+    if gx == 0 and gy == 0:
+        return True  # se tocan o se superponen
+    if gy == 0 and oy > 0.3:  # uno al lado del otro (columnas verticales)
+        return gx < 0.7 * c
+    if gx == 0 and ox > 0.3:  # uno encima del otro (líneas horizontales)
+        return gy < 0.7 * c
+    return False
+
+
+def group_items(items):
+    """Índices de los textos agrupados: [[i, j], [k], …] (juntos = mismo bloque de texto)."""
+    parent = list(range(len(items)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            a, b = items[i], items[j]
+            if a.get("kind") == "sfx" or b.get("kind") == "sfx":
+                continue
+            if a.get("whole") and b.get("whole"):  # bloques completos del detector local: ya vienen separados
+                continue
+            if same_block(a["box"], b["box"], a.get("orig", ""), b.get("orig", "")):
+                parent[root(j)] = root(i)
+    groups = {}
+    for i in range(len(items)):
+        groups.setdefault(root(i), []).append(i)
+    return list(groups.values())
+
+
+def _keep_near_box(text, bx, by, w, h, gray=None):
+    """Qué se borra dentro del globo: las letras, no el dibujo del globo.
+    - Lo que cae sobre todo en la zona del texto se borra (salvo rayos: líneas largas y finas con el
+      centro fuera de la caja).
+    - Fuera de esa zona solo se borran manchas con forma de letra (del tamaño de una letra, no líneas
+      finas): el detector a veces deja columnas del mismo globo fuera de su caja.
+    Los globos de rayos (líneas sueltas sin borde cerrado) dejan que el blanco se escape entre las líneas
+    y el globo detectado las incluye; sin esto se borraban los rayos como si fueran letras."""
+    n, lab, st, _ = cv2.connectedComponentsWithStats(text, connectivity=8)
+    if n < 2:
+        return text
+    gx, gy = int(0.15 * w) + 3, int(0.15 * h) + 3
+    core = np.zeros_like(text)
+    core[max(0, by - gy):by + h + gy, max(0, bx - gx):bx + w + gx] = 1
+    inside = np.bincount(lab[core == 1].ravel(), minlength=n)
+    area = st[:, cv2.CC_STAT_AREA]
+    near = inside >= 0.5 * area
+    near[0] = False
+    # tamaño de letra: las manchas grandes dentro de la caja
+    big = [max(st[i, 2], st[i, 3]) for i in range(1, n) if near[i] and area[i] >= 12]
+    c = float(np.percentile(big, 75)) if big else 0.0
+
+    # oscuridad de cada mancha: las letras son negras; el dibujo visto a través de un globo translúcido,
+    # gris claro
+    if gray is not None:
+        dark = np.zeros(n)
+        for i in range(1, n):
+            dark[i] = np.percentile(gray[lab == i], 20)  # lo más oscuro de la mancha (trazos finos)
+    else:
+        dark = np.zeros(n)
+
+    def rect(i):
+        pts = np.column_stack(np.nonzero(lab == i)).astype(np.float32)
+        (_, _), (rw, rh), _ = cv2.minAreaRect(pts)
+        return max(rw, rh), min(rw, rh)
+
+    def line_like(i):
+        lo, sh = rect(i)
+        return lo > 5 * max(1.0, sh)
+    cxs = st[:, 0] + st[:, 2] / 2
+    cys = st[:, 1] + st[:, 3] / 2
+    in_box = (bx - 2 <= cxs) & (cxs <= bx + w + 2) & (by - 2 <= cys) & (cys <= by + h + 2)
+    keep = np.zeros(n, bool)
+    for i in range(1, n):
+        if near[i]:
+            keep[i] = bool(in_box[i]) or not line_like(i)
+    if c < 8:
+        return keep[lab].astype(np.uint8)
+
+    # Fuera de la zona: solo COLUMNAS de letras (3 o más manchas negras del tamaño de una letra, una
+    # debajo de otra, de una letra de ancho) que quedan al lado del texto ya tomado, en cadena. El pelo,
+    # las onomatopeyas y los rayos no forman columnas así y no se tocan.
+    cand = []
+    for i in range(1, n):
+        if near[i] or dark[i] >= 70:
+            continue
+        side = max(st[i, 2], st[i, 3])
+        if not (0.25 * c <= side <= 1.3 * c and area[i] >= 0.06 * c * c):
+            continue
+        lo, sh = rect(i)
+        if lo > 4 * max(1.0, sh):
+            continue
+        cand.append(i)
+    par = {i: i for i in cand}
+
+    def root(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    for ai, i in enumerate(cand):
+        x0, y0, w0, h0 = st[i, :4]
+        for j in cand[ai + 1:]:
+            x1, y1, w1, h1 = st[j, :4]
+            ox = min(x0 + w0, x1 + w1) - max(x0, x1)
+            gy = max(y0, y1) - min(y0 + h0, y1 + h1)
+            same_col = ox >= 0.3 * min(w0, w1) and gy <= 0.8 * c
+            same_char = abs(cxs[i] - cxs[j]) <= 0.7 * c and abs(cys[i] - cys[j]) <= 0.7 * c
+            if same_col or same_char:
+                par[root(j)] = root(i)
+    cols = {}
+    for i in cand:
+        cols.setdefault(root(i), []).append(i)
+    colbox = []
+    for mem in cols.values():
+        xs0 = min(st[i, 0] for i in mem); xs1 = max(st[i, 0] + st[i, 2] for i in mem)
+        ys0 = min(st[i, 1] for i in mem); ys1 = max(st[i, 1] + st[i, 3] for i in mem)
+        if len(mem) >= 3 and xs1 - xs0 <= 1.6 * c and ys1 - ys0 >= 1.5 * c:
+            colbox.append([xs0, ys0, xs1, ys1, mem])
+    ks = [i for i in range(1, n) if keep[i]]
+    if not ks:
+        return keep[lab].astype(np.uint8)
+    taken = [[min(st[i, 0] for i in ks), min(st[i, 1] for i in ks),
+              max(st[i, 0] + st[i, 2] for i in ks), max(st[i, 1] + st[i, 3] for i in ks)]]
+    added = True
+    while added and colbox:
+        added = False
+        for cb in list(colbox):
+            for t in taken:
+                gx = max(cb[0], t[0]) - min(cb[2], t[2])
+                oy = min(cb[3], t[3]) - max(cb[1], t[1])
+                if gx <= 1.3 * c and oy >= 0.3 * min(cb[3] - cb[1], t[3] - t[1]):
+                    for i in cb[4]:
+                        keep[i] = True
+                    taken.append(cb[:4])
+                    colbox.remove(cb)
+                    added = True
+                    break
+    # signos finos (〜, ー, ｜) pegados a una letra de esas columnas: también son texto
+    k2 = int(0.6 * c) | 1
+    for _ in range(3):  # en cadena: 〜〜 (el segundo se pega al primero)
+        kl = (keep & ~near)[lab].astype(np.uint8)
+        if not kl.any():
+            break
+        got = False
+        for i in range(1, n):
+            if keep[i] or max(st[i, 2], st[i, 3]) > 1.6 * c or area[i] < 6 or dark[i] >= 70:
+                continue
+            m = (lab == i).astype(np.uint8)
+            if (cv2.dilate(m, np.ones((k2, k2), np.uint8)) & kl).any():
+                keep[i] = got = True
+        if not got:
+            break
+    return keep[lab].astype(np.uint8)
+
+
+def _find_bubble(gray, thr, bx0, by0, w, h, X0, Y0, X1, Y1, W, H):
+    """Zona clara que toca la caja. Devuelve (white, comp, filled), None (no es globo) o "leak" (abierta)."""
+    rh, rw = gray.shape
+    white = (gray >= thr).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(white, connectivity=4)
+    if n < 2:
+        return None
+    # la caja de la IA puede venir corrida: se cuenta en una zona algo más amplia
+    gx, gy = int(0.15 * w) + 2, int(0.15 * h) + 2
+    inner = lab[max(0, by0 - gy):by0 + h + gy, max(0, bx0 - gx):bx0 + w + gx]
+    counts = np.bincount(inner.ravel(), minlength=n)
+    counts[0] = 0
+    best = int(np.argmax(counts))
+    if counts[best] < 0.08 * w * h:
+        return None  # la caja no está sobre una zona clara: texto sobre dibujo
+
+    comp = (lab == best).astype(np.uint8)
+    vals = gray[comp == 1]
+    if np.median(vals) < 215 or vals.std() > 22:
+        return None  # zona clara pero no plana (degradado, trama, halo)
+
+    sx, sy, sw, sh = (int(v) for v in stats[best, :4])
+    # un globo rodea el texto: si la zona clara es mucho más chica que la caja, es el trazo de una letra
+    # blanca sobre fondo oscuro, no un globo
+    if sw < 0.7 * w or sh < 0.7 * h:
+        return None
+    # toca el borde de la zona analizada (sin ser el borde de la página) => zona abierta
+    if ((sx == 0 and X0 > 0) or (sy == 0 and Y0 > 0)
+            or (sx + sw >= rw and X1 < W) or (sy + sh >= rh and Y1 < H)):
+        return "leak"
+
+    cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    c = max(cnts, key=cv2.contourArea)
+    filled = np.zeros_like(comp)
+    cv2.drawContours(filled, [c], -1, 1, thickness=-1)
+    # un globo real tiene un trazo oscuro alrededor
+    outer = cv2.dilate(filled, np.ones((7, 7), np.uint8)) - filled
+    ov = gray[outer == 1]
+    dark = (ov < 130).mean() if ov.size else 0
+    if dark < 0.35:
+        return "leak"
+    return white, comp, filled
+
+
+def _clean_bubble(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=None):
+    """Globo claro con borde: encuentra el globo que toca la caja y borra todo su texto.
+    `others`: las otras cajas de texto de la página, para separar globos pegados."""
+    H, W = img.shape[:2]
+    ex = max(int(max(w, h) * 1.2), int(0.30 * max(W, H))) + 4
+    X0, Y0 = max(0, x - ex), max(0, y - ex)
+    X1, Y1 = min(W, x + w + ex), min(H, y + h + ex)
+    roi = img[Y0:Y1, X0:X1]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    rh, rw = gray.shape
+    bx0, by0 = x - X0, y - Y0
+    # Primero con un umbral normal; si el blanco se escapa (contorno fino y claro sobre fondo blanco),
+    # se prueba con uno más estricto, donde el trazo claro del globo sí cierra.
+    found = None
+    for thr in (185, 230):
+        found = _find_bubble(gray, thr, bx0, by0, w, h, X0, Y0, X1, Y1, W, H)
+        if found != "leak":
+            break
+    if found is None or found == "leak":
+        return None
+    white, comp, filled = found
+
+    safe = cv2.erode(filled, np.ones((5, 5), np.uint8), iterations=1)
+    part = _split_region(filled, X0, Y0, (x, y, w, h), others)
+    if part is not filled:
+        safe &= cv2.dilate(part, np.ones((5, 5), np.uint8))  # el texto de la parte de esta caja
+        filled = part
+    if limit is not None:
+        # zona marcada por el usuario: una zona clara abierta (una pantalla, un panel sin borde, una línea
+        # cortada por una onomatopeya) puede ser mucho más grande que el globo real; no se pasa de lo marcado
+        lx, ly, lw, lh = [int(round(float(v))) for v in limit]
+        lm = np.zeros_like(filled)
+        lm[max(0, ly - Y0):max(0, ly - Y0 + lh), max(0, lx - X0):max(0, lx - X0 + lw)] = 1
+        if poly:
+            lm &= poly_mask(poly, X0, Y0, lm.shape, grow=6)
+        if (filled & lm).sum() < filled.sum():
+            filled = filled & lm
+            n_, lab_ = cv2.connectedComponents(filled)
+            if n_ > 2:  # se queda con el pedazo que toca el texto
+                me = np.zeros_like(filled)
+                me[max(0, y - Y0):y - Y0 + h, max(0, x - X0):x - X0 + w] = 1
+                hits = np.bincount(lab_[(me & filled) == 1], minlength=n_)
+                hits[0] = 0
+                filled = (lab_ == int(np.argmax(hits))).astype(np.uint8) if hits.any() else filled
+            if not filled.any():
+                return None
+            safe &= filled
+    text = ((safe == 1) & (white == 0)).astype(np.uint8)
+    text = _keep_near_box(text, x - X0, y - Y0, w, h, gray)
+    if poly:  # contorno dibujado por el usuario: solo se borra lo de adentro
+        text &= poly_mask(poly, X0, Y0, text.shape, grow=4)
+    if want_mask:
+        return {"X0": X0, "Y0": Y0, "text": text, "filled": filled}
+    core = cv2.dilate(text, np.ones((3, 3), np.uint8), iterations=1) & safe
+    near = cv2.dilate(text, np.ones((7, 7), np.uint8)) & safe & (gray < 245) & (1 - core)  # bordes claros
+    # Se pinta del color del globo donde el fondo alrededor es blanco liso; donde tiene dibujo o una
+    # trama clara (globo translúcido sobre un personaje, líneas por detrás de la letra) el fondo se
+    # reconstruye con lo que lo rodea.
+    text = core | near
+    color = np.median(roi[comp == 1], axis=0)
+    out = roi.copy()
+    out[text == 1] = color.astype(np.uint8)
+    # se mira solo el borde inmediato de la letra: si el dibujo deja un halo blanco alrededor del texto
+    # (lo normal), se pinta blanco aunque haya dibujo unos píxeles más allá
+    ring = (cv2.dilate(text, np.ones((7, 7), np.uint8)) == 1) & (cv2.dilate(text, np.ones((3, 3), np.uint8)) == 0)
+    bg = ((gray < 235) & ring).astype(np.float32)
+    dens = cv2.blur(bg, (9, 9)) / np.maximum(cv2.blur(ring.astype(np.float32), (9, 9)), 1e-3)
+    busy = cv2.dilate((dens > 0.25).astype(np.uint8), np.ones((5, 5), np.uint8)) == 1
+    redo = (text == 1) & busy
+    if redo.any():
+        ys, xs = np.nonzero(redo)
+        y0, y1 = max(0, ys.min() - 12), ys.max() + 13
+        x0, x1 = max(0, xs.min() - 12), xs.max() + 13
+        mk = (cv2.dilate(text[y0:y1, x0:x1], np.ones((3, 3), np.uint8)) * 255).astype(np.uint8)
+        fill = cv2.inpaint(np.ascontiguousarray(roi[y0:y1, x0:x1]), mk, 5, cv2.INPAINT_TELEA)
+        sub = out[y0:y1, x0:x1]
+        r = redo[y0:y1, x0:x1]
+        sub[r] = fill[r]
+
+    layout, shape = (x, y, w, h), _bubble_shape(filled, X0, Y0)
+    if shape is not None:
+        layout = shape.pop("bbox")
+        if _leaked_bubble(filled, layout, (x, y, w, h), W, H):
+            layout, shape = _tight_box((x, y, w, h), W, H), None
+
+    return {"patch": _crop_patch(out, text, X0, Y0), "layout": layout, "shape": shape,
+            "method": "bubble"}
+
+
+def bubble_text(img, box, others=()):
+    """Si la caja está dentro de un globo, devuelve (x, y, imagen_bgr_solo_texto, id_del_globo).
+
+    La imagen tiene el texto del globo sobre blanco, sin el borde del globo ni el dibujo de afuera."""
+    H, W = img.shape[:2]
+    x, y, w, h = _norm_box(box, W, H)
+    m = _clean_bubble(img, x, y, w, h, want_mask=True, others=others)
+    if m is None:
+        return None
+    ys, xs = np.nonzero(m["text"])
+    if not len(xs):
+        return None
+    pad = 6
+    a0, a1 = max(0, xs.min() - pad), xs.max() + 1 + pad
+    b0, b1 = max(0, ys.min() - pad), ys.max() + 1 + pad
+    X0, Y0 = m["X0"], m["Y0"]
+    roi = img[Y0 + b0:Y0 + b1, X0 + a0:X0 + a1].copy()
+    keep = m["text"][b0:b1, a0:a1]
+    keep = cv2.dilate(keep, np.ones((3, 3), np.uint8))  # conserva el antialias de las letras
+    roi[keep[:roi.shape[0], :roi.shape[1]] == 0] = 255
+    fx, fy, fw, fh = cv2.boundingRect(m["filled"])
+    return X0 + a0, Y0 + b0, roi, (X0 + fx, Y0 + fy, fw, fh)
+
+
+def _bubble_shape(filled, X0, Y0):
+    """Ancho disponible del globo fila por fila, para que cada línea use el espacio real."""
+    fx, fy, fw, fh = cv2.boundingRect(filled)
+    if fw < 12 or fh < 12:
+        return None
+    margin = max(3, int(0.06 * min(fw, fh)))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * margin + 1, 2 * margin + 1))
+    er = cv2.erode(filled, k)
+    ex, ey, ew, eh = cv2.boundingRect(er)
+    if ew < 8 or eh < 8:
+        return None
+    step = max(2, eh // 150)
+    rows = []
+    for yy in range(ey, ey + eh, step):
+        r = er[yy, ex:ex + ew]
+        idx = np.flatnonzero(np.diff(np.concatenate(([0], r, [0]))))
+        if len(idx) < 2:
+            rows.append(None)
+            continue
+        runs = idx.reshape(-1, 2)
+        a, b = max(runs, key=lambda t: t[1] - t[0])
+        rows.append([int(X0 + ex + a), int(X0 + ex + b)])
+    return {"y": int(Y0 + ey), "step": int(step), "rows": rows,
+            "bbox": (int(X0 + ex), int(Y0 + ey), int(ew), int(eh))}
+
+
+# La zona clara que toca el texto a veces no es un globo: el pelo, una tablet o un panel blanco
+# forman una mancha enorme que pasa los controles de _find_bubble. Cuando la caja del "globo" es
+# mucho más grande que el texto, el contorno no es convexo y el texto queda descentrado, se usa una
+# caja ajustada al texto (probado contra capítulos corregidos a mano: mejora 11 de 14 escapes).
+LEAK_AREA = 4.0      # área de la caja del globo / área del texto
+LEAK_CONV = 0.68     # convexidad mínima de un globo de verdad (área / área del contorno convexo)
+LEAK_OFFSET = 0.4    # cuánto puede estar el texto descentrado (0 = centro, 1 = borde)
+LEAK_EXTREME = 20.0  # área absurda: se corrige aunque el texto esté centrado
+TIGHT_PAD = 0.12     # margen de la caja ajustada (× lado del texto) + 4 px
+
+
+def _convexity(filled):
+    cnts, _ = cv2.findContours(filled, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cnts:
+        return 0.0
+    c = max(cnts, key=cv2.contourArea)
+    a = cv2.contourArea(c)
+    h = cv2.contourArea(cv2.convexHull(c))
+    return float(a / h) if h > 0 else 0.0
+
+
+def _tight_box(box, W, H, pad=TIGHT_PAD):
+    """Caja del texto con un margen proporcional, dentro de la página."""
+    x, y, w, h = [int(round(float(v))) for v in box]
+    px, py = int(pad * w) + 4, int(pad * h) + 4
+    x0, y0 = max(0, x - px), max(0, y - py)
+    x1, y1 = min(W, x + w + px), min(H, y + h + py)
+    return (x0, y0, max(2, x1 - x0), max(2, y1 - y0))
+
+
+def _leaked_bubble(filled, layout, box, W, H):
+    """¿La zona clara es un globo de verdad o un escape (pelo, tablet, panel)?"""
+    x, y, w, h = box
+    lw, lh = layout[2], layout[3]
+    if w <= 0 or h <= 0 or lw <= 0 or lh <= 0:
+        return False
+    area = (lw * lh) / float(w * h)
+    if area <= LEAK_AREA:
+        return False
+    if area <= LEAK_EXTREME:
+        if _convexity(filled) >= LEAK_CONV:
+            return False
+        ox = abs((x + w / 2) - (layout[0] + lw / 2)) / (lw / 2 or 1)
+        oy = abs((y + h / 2) - (layout[1] + lh / 2)) / (lh / 2 or 1)
+        if max(ox, oy) <= LEAK_OFFSET:
+            return False
+    return True
+
+
+# Si se asigna (por ejemplo lama.inpaint), se usa para reconstruir el dibujo en vez de cv2.inpaint.
+# Firma: INPAINTER(imagen_bgr_completa, mascara_uint8_completa) -> imagen_bgr_completa
+INPAINTER = None
+
+
+def _clean_inpaint(img, x, y, w, h, poly=None):
+    """Texto sobre dibujo: detecta trazos que contrastan y reconstruye el fondo."""
+    H, W = img.shape[:2]
+    pad = int(0.10 * max(w, h)) + 4
+    X0, Y0 = max(0, x - pad), max(0, y - pad)
+    X1, Y1 = min(W, x + w + pad), min(H, y + h + pad)
+    roi = img[Y0:Y1, X0:X1]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    k = max(9, (min(w, h) // 3) | 1)
+    k = min(k, 51)
+    bg = cv2.medianBlur(gray, k)
+    diff = cv2.absdiff(gray, bg)
+    mask = (diff > 40).astype(np.uint8)
+    if poly:  # contorno dibujado por el usuario
+        box = poly_mask(poly, X0, Y0, mask.shape)
+    else:
+        box = np.zeros_like(mask)
+        box[y - Y0:y - Y0 + h, x - X0:x - X0 + w] = 1
+    mask = cv2.dilate(mask & box, np.ones((3, 3), np.uint8), iterations=2)
+    if poly:
+        mask &= poly_mask(poly, X0, Y0, mask.shape, grow=4)
+    if not mask.any():
+        return {"patch": None, "layout": (x, y, w, h), "shape": None, "method": "inpaint"}
+    if INPAINTER is not None:
+        try:
+            # más margen: las onomatopeyas suelen tener un contorno blanco alrededor de la letra
+            grow = max(3, int(0.06 * min(w, h)))
+            big = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
+            full = np.zeros((H, W), np.uint8)
+            full[Y0:Y1, X0:X1] = big
+            fixed = INPAINTER(img, full)
+            ys, xs = np.nonzero(full)
+            a0, a1, b0, b1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+            return {"patch": (int(a0), int(b0), fixed[b0:b1, a0:a1].copy()), "layout": (x, y, w, h),
+                    "shape": None, "method": "lama"}
+        except Exception as err:  # si LaMa falla, se usa el método simple
+            import logging
+            logging.getLogger("traductor").warning("LaMa falló (%s); se usa el borrado simple", err)
+    out = cv2.inpaint(roi, mask * 255, 5, cv2.INPAINT_TELEA)
+    return {"patch": _crop_patch(out, mask, X0, Y0), "layout": (x, y, w, h), "shape": None,
+            "method": "inpaint"}

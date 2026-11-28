@@ -1,0 +1,12 @@
+{
+  "id": "mi-addon",
+  "name": "Mi addon",
+  "version": "1.0.0",
+  "description": "Qué hace.",
+  "api": 1,
+  "enabled": true,
+  "main": "plugin.py",
+  "web": "plugin.js",
+  "permissions": ["server", "ui"],
+  "order": 50
+}

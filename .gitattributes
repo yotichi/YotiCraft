@@ -1,0 +1,10 @@
+# Los .bat de Windows necesitan fin de línea CRLF (con LF, «goto» falla); los .sh, LF.
+*.bat text eol=crlf
+*.sh  text eol=lf
+*.py  text eol=lf
+*.js  text eol=lf
+*.md  text
+*.json text
+*.ttf binary
+*.png binary
+*.onnx binary

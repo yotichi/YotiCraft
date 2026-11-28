@@ -1,0 +1,12 @@
+{
+  "id": "force-numbers",
+  "name": "Números siempre fuera",
+  "version": "1.0.0",
+  "description": "Ejemplo de modificación real del servidor: envuelve _skip_detected para que los números sueltos se descarten aunque la opción esté apagada. Viene desactivado: actívalo solo si quieres ese comportamiento.",
+  "author": "Craft",
+  "api": 1,
+  "enabled": false,
+  "main": "plugin.py",
+  "permissions": ["server"],
+  "order": 10
+}

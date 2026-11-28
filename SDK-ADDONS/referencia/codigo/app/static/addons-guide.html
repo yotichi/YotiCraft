@@ -1,0 +1,144 @@
+<div class="addon-guide">
+  <p class="muted">Todo lo necesario para crear un complemento que añada funciones o cambie el
+  funcionamiento base. Los archivos completos están en <code>PLUGINS.md</code> y
+  <code>CAMBIOS-PLUGINS.md</code>.</p>
+
+  <h3>1. Qué es un complemento</h3>
+  <p>Una carpeta dentro de <code>plugins/</code> con un <code>plugin.json</code>. Puede traer
+  <code>plugin.py</code> (servidor), <code>plugin.js</code> (navegador) y <code>plugin.css</code>.
+  Se carga al arrancar. Activar, desactivar o cambiar el Python pide reiniciar.</p>
+
+  <h3>2. Estructura y manifiesto</h3>
+  <pre><code>plugins/mi-complemento/
+  plugin.json
+  plugin.py      (opcional)
+  plugin.js      (opcional)
+  plugin.css     (opcional)</code></pre>
+  <pre><code>{
+  "id": "mi-complemento",
+  "name": "Mi complemento",
+  "version": "1.0.0",
+  "description": "Qué hace.",
+  "api": 1,
+  "enabled": true,
+  "main": "plugin.py",
+  "web": "plugin.js",
+  "style": "plugin.css",
+  "permissions": ["server", "ui"],
+  "order": 50
+}</code></pre>
+  <p><code>id</code> solo usa minúsculas, números, <code>_</code> y <code>-</code>. <code>enabled</code>
+  se puede cambiar desde el administrador; el estado real se guarda en <code>data/addons.json</code>.</p>
+
+  <h3>3. Servidor (<code>plugin.py</code>)</h3>
+  <pre><code>def register(api):
+    @api.get("hola")
+    def hola():
+        return {"ok": True}
+
+    # Envolver una función real sin perder la original:
+    def wrapper(original, *args, **kwargs):
+        return original(*args, **kwargs)
+    api.wrap("server", "_skip_detected", wrapper)
+
+    # Reemplazar una función o constante:
+    # api.override("server", "MAX_BATCH_TEXTS", 80)
+
+    # Modificar un archivo del código base (requiere permiso "source"):
+    # api.patch_source("app/static/app.css", "texto que existe", "texto nuevo")</code></pre>
+  <ul>
+    <li>Sin <code>/</code> inicial, la ruta queda en <code>/api/addons/&lt;id&gt;/...</code>.</li>
+    <li><code>api.wrap(module, attr, wrapper)</code>: el wrapper recibe la función original como
+      primer argumento. Sirve para cambiar el comportamiento real del servidor.</li>
+    <li><code>api.override</code>: reemplaza por completo.</li>
+    <li><code>api.hook("pages.saved", fn)</code>: eventos <code>pages.saved</code>,
+      <code>config.saved</code>, <code>app.started</code>, <code>addons.loaded</code>.</li>
+    <li><code>api.config(defaults)</code> y <code>api.save_config(data)</code>: datos propios en
+      <code>data/addons/&lt;id&gt;.json</code>.</li>
+    <li><code>api.server</code> es el módulo <code>server</code> real; <code>api.app</code> es FastAPI.</li>
+    <li><code>api.asset("archivo")</code> da la URL pública del archivo.</li>
+    <li><code>patch_source</code> hace copia en <code>data/addons/backups/</code> y pide reiniciar.</li>
+  </ul>
+
+  <h3>4. Navegador (<code>plugin.js</code>)</h3>
+  <pre><code>Addons.register({
+  id: "mi-complemento",
+  setup(craft) {
+    craft.addMenuItem("Complementos", ["Mi acción…", "", async () => {
+      const r = await craft.api("/api/addons/mi-complemento/hola");
+      craft.dialog("Mi complemento", `&lt;p&gt;${craft.esc(JSON.stringify(r))}&lt;/p&gt;`, []);
+    }]);
+
+    craft.addTool({ id: "mi-tool", name: "Mi tool", icon: "★", onclick: () => ... });
+    craft.on("page:open", (page) => ...);
+
+    craft.wrap("detectCurrent", (original, ...args) => {
+      craft.toast("Antes de detectar");
+      return original(...args);
+    });
+  },
+});</code></pre>
+  <ul>
+    <li><code>craft.addMenuItem(menú, [texto, atajo, función, habilitado])</code>; crea el menú si no existe.</li>
+    <li><code>craft.addTool({id, name, tip, icon, onclick})</code> añade un botón a la caja de herramientas.</li>
+    <li><code>craft.wrap(nombreGlobal, wrapper)</code> envuelve funciones globales como
+      <code>detectCurrent</code>, <code>translateCurrent</code>, <code>openPage</code>,
+      <code>render</code> o <code>commit</code>.</li>
+    <li><code>craft.S</code>, <code>craft.MENUS</code> y <code>craft.TOOLS</code> son el estado y las
+      listas reales; <code>craft.api</code>, <code>craft.toast</code>, <code>craft.status</code>,
+      <code>craft.curPage</code>, <code>craft.stateForSave</code>, <code>craft.commit</code>,
+      <code>craft.dialog</code>.</li>
+    <li>Eventos: <code>page:open</code>, <code>page:detect</code>, <code>page:translate</code>,
+      <code>page:clean</code>, <code>pages:clean</code>, <code>render</code>, con
+      <code>before:</code>/<code>after:</code>; <code>addons:ready</code> al cargar.</li>
+  </ul>
+
+  <h3>5. Cambiar el funcionamiento base</h3>
+  <p>Hay tres niveles, de menos a más invasivo:</p>
+  <ol>
+    <li><b>Rutas y UI:</b> <code>api.get/post</code>, <code>addMenuItem</code>, <code>addTool</code>,
+      diálogos. No toca el código base.</li>
+    <li><b>Envolver/reemplazar:</b> <code>api.wrap</code>, <code>api.override</code> (servidor) y
+      <code>craft.wrap</code> (navegador). Cambia el comportamiento real mientras la app está
+      abierta; se puede deshacer con <code>api.restore()</code>.</li>
+    <li><b>Parchear el archivo:</b> <code>api.patch_source(archivo, buscar, reemplazar)</code>.
+      Modifica el código en disco, con copia de seguridad; requiere reiniciar. Es la vía para
+      cambios que no se pueden hacer envolviendo una función.</li>
+  </ol>
+  <p>El ejemplo <code>force-numbers</code> envuelve <code>_skip_detected</code>; el ejemplo
+  <code>chapter-stats</code> añade ruta, menú y herramienta; <code>external-bridge</code> conecta con
+  otra aplicación.</p>
+
+  <h3>6. Crear uno, paso a paso</h3>
+  <ol>
+    <li>Copiá una carpeta de <code>plugins/</code> o usá <b>Crear complemento…</b>.</li>
+    <li>Cambiá <code>id</code>, <code>name</code> y los archivos del manifiesto.</li>
+    <li>En <code>plugin.py</code> definí <code>def register(api): ...</code>.</li>
+    <li>En <code>plugin.js</code> llamá <code>Addons.register({id, setup(craft) {...}})</code>.</li>
+    <li>Reiniciá la app (<code>iniciar.bat</code> o <code>iniciar_movil.bat</code>).</li>
+    <li>Revisá <b>Complementos → Administrar complementos…</b>: si hay error, aparece ahí y en la
+      consola <code>[addon:id]</code>.</li>
+  </ol>
+
+  <h3>7. Seguridad y límites</h3>
+  <ul>
+    <li>Es código de confianza: puede leer/escribir archivos y cambiar el servidor. No instales
+      complementos de desconocidos.</li>
+    <li><code>patch_source</code> puede romper la app; la copia está en
+      <code>data/addons/backups/</code>.</li>
+    <li>Desactivar no descarga el Python ya cargado ni quita sus rutas: reiniciar.</li>
+    <li>Los complementos viven en el PC; no se sincronizan con la tablet.</li>
+    <li>Si abrís la app desde otro dispositivo, el código del complemento corre en el PC.</li>
+  </ul>
+
+  <h3>8. Dónde seguir</h3>
+  <ul>
+    <li><b>Ayuda → Documentación para desarrolladores…</b> o <code>?addons=docs</code>: manual
+      completo, API viva del servidor, API del navegador y mapa de lienzo/pinceles/traducción.</li>
+    <li><code>PLUGINS.md</code>: guía completa.</li>
+    <li><code>CAMBIOS-PLUGINS.md</code>: implementación, archivos y pruebas.</li>
+    <li><code>plugins/chapter-stats</code>, <code>plugins/force-numbers</code>,
+      <code>plugins/external-bridge</code>: ejemplos.</li>
+    <li><code>?addons=1</code> abre el administrador directamente.</li>
+  </ul>
+</div>

@@ -1,0 +1,13 @@
+{
+  "id": "external-bridge",
+  "name": "Puente con otra aplicación",
+  "version": "1.0.0",
+  "description": "Ejemplo de buscador que llama a otra aplicación local (comando) o a una API HTTP. Trae diálogo, configuración y ruta de servidor.",
+  "author": "Craft",
+  "api": 1,
+  "enabled": false,
+  "main": "plugin.py",
+  "web": "plugin.js",
+  "permissions": ["server", "ui"],
+  "order": 30
+}

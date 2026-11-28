@@ -1,0 +1,3216 @@
+{
+ "app.js": [
+  {
+   "name": "$",
+   "line": 4,
+   "kind": "const/function"
+  },
+  {
+   "name": "uid",
+   "line": 5,
+   "kind": "const/function"
+  },
+  {
+   "name": "clamp",
+   "line": 6,
+   "kind": "const/function"
+  },
+  {
+   "name": "esc",
+   "line": 7,
+   "kind": "const/function"
+  },
+  {
+   "name": "savePrefs",
+   "line": 12,
+   "kind": "const/function"
+  },
+  {
+   "name": "krKeys",
+   "line": 19,
+   "kind": "const/function"
+  },
+  {
+   "name": "toolKey",
+   "line": 20,
+   "kind": "const/function"
+  },
+  {
+   "name": "toast",
+   "line": 34,
+   "kind": "function"
+  },
+  {
+   "name": "status",
+   "line": 43,
+   "kind": "function"
+  },
+  {
+   "name": "meUser",
+   "line": 55,
+   "kind": "function"
+  },
+  {
+   "name": "syncHeaders",
+   "line": 61,
+   "kind": "function"
+  },
+  {
+   "name": "api",
+   "line": 64,
+   "kind": "function"
+  },
+  {
+   "name": "downloadBlob",
+   "line": 80,
+   "kind": "function"
+  },
+  {
+   "name": "canvasBlob",
+   "line": 86,
+   "kind": "const/function"
+  },
+  {
+   "name": "svg",
+   "line": 89,
+   "kind": "const/function"
+  },
+  {
+   "name": "toolById",
+   "line": 128,
+   "kind": "const/function"
+  },
+  {
+   "name": "buildToolbox",
+   "line": 130,
+   "kind": "function"
+  },
+  {
+   "name": "syncSwatches",
+   "line": 153,
+   "kind": "function"
+  },
+  {
+   "name": "setColor",
+   "line": 158,
+   "kind": "function"
+  },
+  {
+   "name": "swapColors",
+   "line": 159,
+   "kind": "function"
+  },
+  {
+   "name": "setTool",
+   "line": 162,
+   "kind": "function"
+  },
+  {
+   "name": "toggleBrushMore",
+   "line": 175,
+   "kind": "function"
+  },
+  {
+   "name": "round2",
+   "line": 249,
+   "kind": "const/function"
+  },
+  {
+   "name": "pressureCurveEditor",
+   "line": 251,
+   "kind": "function"
+  },
+  {
+   "name": "speedStart",
+   "line": 298,
+   "kind": "function"
+  },
+  {
+   "name": "speedNext",
+   "line": 299,
+   "kind": "function"
+  },
+  {
+   "name": "penPressure",
+   "line": 317,
+   "kind": "function"
+  },
+  {
+   "name": "penExtra",
+   "line": 323,
+   "kind": "function"
+  },
+  {
+   "name": "curBrush",
+   "line": 332,
+   "kind": "function"
+  },
+  {
+   "name": "useBrush",
+   "line": 339,
+   "kind": "function"
+  },
+  {
+   "name": "brushGroups",
+   "line": 365,
+   "kind": "function"
+  },
+  {
+   "name": "fillBrushSelect",
+   "line": 372,
+   "kind": "function"
+  },
+  {
+   "name": "openBrushes",
+   "line": 387,
+   "kind": "function"
+  },
+  {
+   "name": "showBrushGroup",
+   "line": 398,
+   "kind": "function"
+  },
+  {
+   "name": "buildBrushList",
+   "line": 400,
+   "kind": "function"
+  },
+  {
+   "name": "buildBrushEdit",
+   "line": 485,
+   "kind": "function"
+  },
+  {
+   "name": "applyBrEdit",
+   "line": 609,
+   "kind": "function"
+  },
+  {
+   "name": "deleteBrush",
+   "line": 616,
+   "kind": "function"
+  },
+  {
+   "name": "reimportGroup",
+   "line": 629,
+   "kind": "function"
+  },
+  {
+   "name": "importBrushFiles",
+   "line": 659,
+   "kind": "function"
+  },
+  {
+   "name": "loadBrushes",
+   "line": 692,
+   "kind": "function"
+  },
+  {
+   "name": "buildToolOptions",
+   "line": 701,
+   "kind": "function"
+  },
+  {
+   "name": "fontOptions",
+   "line": 813,
+   "kind": "function"
+  },
+  {
+   "name": "wantFont",
+   "line": 829,
+   "kind": "function"
+  },
+  {
+   "name": "fontsForPage",
+   "line": 849,
+   "kind": "function"
+  },
+  {
+   "name": "loadFonts",
+   "line": 854,
+   "kind": "function"
+  },
+  {
+   "name": "curPage",
+   "line": 886,
+   "kind": "const/function"
+  },
+  {
+   "name": "selBubble",
+   "line": 887,
+   "kind": "const/function"
+  },
+  {
+   "name": "activePaint",
+   "line": 888,
+   "kind": "function"
+  },
+  {
+   "name": "stateForSave",
+   "line": 894,
+   "kind": "function"
+  },
+  {
+   "name": "persist",
+   "line": 905,
+   "kind": "function"
+  },
+  {
+   "name": "hist",
+   "line": 925,
+   "kind": "function"
+  },
+  {
+   "name": "commit",
+   "line": 931,
+   "kind": "function"
+  },
+  {
+   "name": "goHistory",
+   "line": 947,
+   "kind": "function"
+  },
+  {
+   "name": "undo",
+   "line": 965,
+   "kind": "const/function"
+  },
+  {
+   "name": "redo",
+   "line": 966,
+   "kind": "const/function"
+  },
+  {
+   "name": "vRad",
+   "line": 987,
+   "kind": "const/function"
+  },
+  {
+   "name": "mf",
+   "line": 988,
+   "kind": "const/function"
+  },
+  {
+   "name": "viewMat",
+   "line": 990,
+   "kind": "function"
+  },
+  {
+   "name": "imgToScr",
+   "line": 994,
+   "kind": "function"
+  },
+  {
+   "name": "scrToImg",
+   "line": 998,
+   "kind": "function"
+  },
+  {
+   "name": "placeView",
+   "line": 1003,
+   "kind": "function"
+  },
+  {
+   "name": "mirrorView",
+   "line": 1007,
+   "kind": "function"
+  },
+  {
+   "name": "snapRot",
+   "line": 1018,
+   "kind": "function"
+  },
+  {
+   "name": "normRot",
+   "line": 1029,
+   "kind": "const/function"
+  },
+  {
+   "name": "rotateView",
+   "line": 1030,
+   "kind": "function"
+  },
+  {
+   "name": "viewOsd",
+   "line": 1041,
+   "kind": "function"
+  },
+  {
+   "name": "osdMsg",
+   "line": 1050,
+   "kind": "function"
+  },
+  {
+   "name": "sizeOsd",
+   "line": 1058,
+   "kind": "const/function"
+  },
+  {
+   "name": "syncSizeCtl",
+   "line": 1059,
+   "kind": "function"
+  },
+  {
+   "name": "syncAlphaCtl",
+   "line": 1062,
+   "kind": "function"
+  },
+  {
+   "name": "paintView",
+   "line": 1077,
+   "kind": "function"
+  },
+  {
+   "name": "paintViewRect",
+   "line": 1114,
+   "kind": "function"
+  },
+  {
+   "name": "applyView",
+   "line": 1157,
+   "kind": "function"
+  },
+  {
+   "name": "fitView",
+   "line": 1164,
+   "kind": "function"
+  },
+  {
+   "name": "zoomAt",
+   "line": 1174,
+   "kind": "function"
+  },
+  {
+   "name": "nextZoom",
+   "line": 1183,
+   "kind": "const/function"
+  },
+  {
+   "name": "zoomStep",
+   "line": 1184,
+   "kind": "const/function"
+  },
+  {
+   "name": "toImg",
+   "line": 1186,
+   "kind": "function"
+  },
+  {
+   "name": "render2",
+   "line": 1197,
+   "kind": "function"
+  },
+  {
+   "name": "render2Live",
+   "line": 1198,
+   "kind": "function"
+  },
+  {
+   "name": "renderFrame",
+   "line": 1199,
+   "kind": "function"
+  },
+  {
+   "name": "drawUI",
+   "line": 1223,
+   "kind": "function"
+  },
+  {
+   "name": "rotPt",
+   "line": 1228,
+   "kind": "function"
+  },
+  {
+   "name": "corners",
+   "line": 1232,
+   "kind": "function"
+  },
+  {
+   "name": "paintUI",
+   "line": 1236,
+   "kind": "function"
+  },
+  {
+   "name": "cursorTwo",
+   "line": 1416,
+   "kind": "function"
+  },
+  {
+   "name": "cursorAt",
+   "line": 1421,
+   "kind": "function"
+  },
+  {
+   "name": "drawBrushCursor",
+   "line": 1427,
+   "kind": "function"
+  },
+  {
+   "name": "cursorShape",
+   "line": 1449,
+   "kind": "function"
+  },
+  {
+   "name": "drawCursorShape",
+   "line": 1466,
+   "kind": "function"
+  },
+  {
+   "name": "cursorToElement",
+   "line": 1481,
+   "kind": "function"
+  },
+  {
+   "name": "handlePoints",
+   "line": 1506,
+   "kind": "function"
+  },
+  {
+   "name": "topMid",
+   "line": 1512,
+   "kind": "function"
+  },
+  {
+   "name": "rotHandle",
+   "line": 1513,
+   "kind": "function"
+  },
+  {
+   "name": "toLocal",
+   "line": 1514,
+   "kind": "function"
+  },
+  {
+   "name": "hitBubble",
+   "line": 1518,
+   "kind": "function"
+  },
+  {
+   "name": "hitHandle",
+   "line": 1525,
+   "kind": "function"
+  },
+  {
+   "name": "syncAutoSize",
+   "line": 1535,
+   "kind": "function"
+  },
+  {
+   "name": "updateCursor",
+   "line": 1543,
+   "kind": "function"
+  },
+  {
+   "name": "multiTapEnd",
+   "line": 1553,
+   "kind": "function"
+  },
+  {
+   "name": "pinchNow",
+   "line": 1563,
+   "kind": "function"
+  },
+  {
+   "name": "cancelDrag",
+   "line": 1568,
+   "kind": "function"
+  },
+  {
+   "name": "pickColor",
+   "line": 1585,
+   "kind": "function"
+  },
+  {
+   "name": "penSide",
+   "line": 1593,
+   "kind": "function"
+  },
+  {
+   "name": "ctrlNow",
+   "line": 1751,
+   "kind": "const/function"
+  },
+  {
+   "name": "startPaintStroke",
+   "line": 1753,
+   "kind": "function"
+  },
+  {
+   "name": "strokeChanged",
+   "line": 1836,
+   "kind": "const/function"
+  },
+  {
+   "name": "axisLock",
+   "line": 1839,
+   "kind": "function"
+  },
+  {
+   "name": "snap45",
+   "line": 1852,
+   "kind": "function"
+  },
+  {
+   "name": "pushPoint",
+   "line": 1857,
+   "kind": "function"
+  },
+  {
+   "name": "ptRow",
+   "line": 1863,
+   "kind": "function"
+  },
+  {
+   "name": "resizeDrag",
+   "line": 1990,
+   "kind": "function"
+  },
+  {
+   "name": "scaleShape",
+   "line": 2011,
+   "kind": "function"
+  },
+  {
+   "name": "releaseTouch",
+   "line": 2023,
+   "kind": "function"
+  },
+  {
+   "name": "finishPaintStroke",
+   "line": 2133,
+   "kind": "function"
+  },
+  {
+   "name": "isPending",
+   "line": 2180,
+   "kind": "const/function"
+  },
+  {
+   "name": "hasPending",
+   "line": 2181,
+   "kind": "const/function"
+  },
+  {
+   "name": "bubbleName",
+   "line": 2182,
+   "kind": "function"
+  },
+  {
+   "name": "select",
+   "line": 2190,
+   "kind": "function"
+  },
+  {
+   "name": "layerExtras",
+   "line": 2210,
+   "kind": "function"
+  },
+  {
+   "name": "setLabel",
+   "line": 2218,
+   "kind": "function"
+  },
+  {
+   "name": "toggleLock",
+   "line": 2225,
+   "kind": "function"
+  },
+  {
+   "name": "setLocked",
+   "line": 2235,
+   "kind": "const/function"
+  },
+  {
+   "name": "toggleIsolate",
+   "line": 2238,
+   "kind": "function"
+  },
+  {
+   "name": "isoOpts",
+   "line": 2250,
+   "kind": "function"
+  },
+  {
+   "name": "visibleCanvas",
+   "line": 2257,
+   "kind": "function"
+  },
+  {
+   "name": "selOpaque",
+   "line": 2263,
+   "kind": "function"
+  },
+  {
+   "name": "newLayerFromVisible",
+   "line": 2279,
+   "kind": "function"
+  },
+  {
+   "name": "mergeDown",
+   "line": 2291,
+   "kind": "function"
+  },
+  {
+   "name": "grpArr",
+   "line": 2322,
+   "kind": "const/function"
+  },
+  {
+   "name": "grpById",
+   "line": 2323,
+   "kind": "const/function"
+  },
+  {
+   "name": "grpMembers",
+   "line": 2324,
+   "kind": "const/function"
+  },
+  {
+   "name": "inMulti",
+   "line": 2325,
+   "kind": "const/function"
+  },
+  {
+   "name": "grpTidy",
+   "line": 2328,
+   "kind": "function"
+  },
+  {
+   "name": "curSet",
+   "line": 2352,
+   "kind": "function"
+  },
+  {
+   "name": "isMultiSet",
+   "line": 2365,
+   "kind": "const/function"
+  },
+  {
+   "name": "layerClick",
+   "line": 2367,
+   "kind": "function"
+  },
+  {
+   "name": "eachWithGroups",
+   "line": 2391,
+   "kind": "function"
+  },
+  {
+   "name": "groupRow",
+   "line": 2402,
+   "kind": "function"
+  },
+  {
+   "name": "layerDrop",
+   "line": 2419,
+   "kind": "function"
+  },
+  {
+   "name": "moveBlock",
+   "line": 2443,
+   "kind": "function"
+  },
+  {
+   "name": "newGroupName",
+   "line": 2455,
+   "kind": "function"
+  },
+  {
+   "name": "groupLayers",
+   "line": 2462,
+   "kind": "function"
+  },
+  {
+   "name": "ungroupLayers",
+   "line": 2484,
+   "kind": "function"
+  },
+  {
+   "name": "leaveGroup",
+   "line": 2498,
+   "kind": "function"
+  },
+  {
+   "name": "deleteSet",
+   "line": 2511,
+   "kind": "function"
+  },
+  {
+   "name": "duplicateSet",
+   "line": 2522,
+   "kind": "function"
+  },
+  {
+   "name": "copySet",
+   "line": 2543,
+   "kind": "function"
+  },
+  {
+   "name": "pasteSet",
+   "line": 2561,
+   "kind": "function"
+  },
+  {
+   "name": "mergeSet",
+   "line": 2590,
+   "kind": "function"
+  },
+  {
+   "name": "groupProps",
+   "line": 2617,
+   "kind": "function"
+  },
+  {
+   "name": "multiProps",
+   "line": 2635,
+   "kind": "function"
+  },
+  {
+   "name": "buildLayers",
+   "line": 2650,
+   "kind": "function"
+  },
+  {
+   "name": "renameLayer",
+   "line": 2711,
+   "kind": "function"
+  },
+  {
+   "name": "dragReorder",
+   "line": 2722,
+   "kind": "function"
+  },
+  {
+   "name": "moveLayer",
+   "line": 2734,
+   "kind": "function"
+  },
+  {
+   "name": "duplicateLayer",
+   "line": 2750,
+   "kind": "function"
+  },
+  {
+   "name": "deleteLayer",
+   "line": 2773,
+   "kind": "function"
+  },
+  {
+   "name": "newPaintLayer",
+   "line": 2795,
+   "kind": "function"
+  },
+  {
+   "name": "emptyPaintLayer",
+   "line": 2809,
+   "kind": "function"
+  },
+  {
+   "name": "rasterizeLayer",
+   "line": 2816,
+   "kind": "function"
+  },
+  {
+   "name": "viewCenterBox",
+   "line": 2829,
+   "kind": "function"
+  },
+  {
+   "name": "addBubble",
+   "line": 2834,
+   "kind": "function"
+  },
+  {
+   "name": "focusText",
+   "line": 2849,
+   "kind": "function"
+  },
+  {
+   "name": "buildProps",
+   "line": 2863,
+   "kind": "function"
+  },
+  {
+   "name": "pageProps",
+   "line": 2882,
+   "kind": "function"
+  },
+  {
+   "name": "cleanDetectedPage",
+   "line": 2914,
+   "kind": "function"
+  },
+  {
+   "name": "cleanDetectedAll",
+   "line": 2932,
+   "kind": "function"
+  },
+  {
+   "name": "paintProps",
+   "line": 2947,
+   "kind": "function"
+  },
+  {
+   "name": "cleanProps",
+   "line": 2964,
+   "kind": "function"
+  },
+  {
+   "name": "textProps",
+   "line": 2982,
+   "kind": "function"
+  },
+  {
+   "name": "richText",
+   "line": 3135,
+   "kind": "function"
+  },
+  {
+   "name": "richSelGet",
+   "line": 3147,
+   "kind": "function"
+  },
+  {
+   "name": "richSelSet",
+   "line": 3157,
+   "kind": "function"
+  },
+  {
+   "name": "richHtml",
+   "line": 3176,
+   "kind": "function"
+  },
+  {
+   "name": "richSet",
+   "line": 3200,
+   "kind": "function"
+  },
+  {
+   "name": "richEditor",
+   "line": 3204,
+   "kind": "function"
+  },
+  {
+   "name": "baseBold",
+   "line": 3268,
+   "kind": "const/function"
+  },
+  {
+   "name": "richBarSync",
+   "line": 3269,
+   "kind": "function"
+  },
+  {
+   "name": "richToggle",
+   "line": 3287,
+   "kind": "function"
+  },
+  {
+   "name": "richApply",
+   "line": 3295,
+   "kind": "function"
+  },
+  {
+   "name": "startTextZone",
+   "line": 3316,
+   "kind": "function"
+  },
+  {
+   "name": "zoneMultiHint",
+   "line": 3329,
+   "kind": "function"
+  },
+  {
+   "name": "zoneUndo",
+   "line": 3338,
+   "kind": "function"
+  },
+  {
+   "name": "showZoneBar",
+   "line": 3352,
+   "kind": "function"
+  },
+  {
+   "name": "finishZoneMulti",
+   "line": 3370,
+   "kind": "function"
+  },
+  {
+   "name": "applyTextZone",
+   "line": 3394,
+   "kind": "function"
+  },
+  {
+   "name": "refreshLayerName",
+   "line": 3420,
+   "kind": "function"
+  },
+  {
+   "name": "reclean",
+   "line": 3424,
+   "kind": "function"
+  },
+  {
+   "name": "buildHistory",
+   "line": 3437,
+   "kind": "function"
+  },
+  {
+   "name": "buildPageList",
+   "line": 3464,
+   "kind": "function"
+  },
+  {
+   "name": "toggleSkip",
+   "line": 3511,
+   "kind": "function"
+  },
+  {
+   "name": "openPage",
+   "line": 3523,
+   "kind": "function"
+  },
+  {
+   "name": "refreshPanels",
+   "line": 3544,
+   "kind": "function"
+  },
+  {
+   "name": "updateDocTab",
+   "line": 3545,
+   "kind": "function"
+  },
+  {
+   "name": "toggleOrig",
+   "line": 3561,
+   "kind": "function"
+  },
+  {
+   "name": "goPage",
+   "line": 3562,
+   "kind": "function"
+  },
+  {
+   "name": "movePage",
+   "line": 3563,
+   "kind": "function"
+  },
+  {
+   "name": "langOpts",
+   "line": 3574,
+   "kind": "function"
+  },
+  {
+   "name": "contextFor",
+   "line": 3577,
+   "kind": "function"
+  },
+  {
+   "name": "translatePage",
+   "line": 3582,
+   "kind": "function"
+  },
+  {
+   "name": "isKept",
+   "line": 3614,
+   "kind": "const/function"
+  },
+  {
+   "name": "keptIds",
+   "line": 3615,
+   "kind": "const/function"
+  },
+  {
+   "name": "applyTranslation",
+   "line": 3616,
+   "kind": "function"
+  },
+  {
+   "name": "setBusy",
+   "line": 3630,
+   "kind": "const/function"
+  },
+  {
+   "name": "skipOk",
+   "line": 3631,
+   "kind": "const/function"
+  },
+  {
+   "name": "translateCurrent",
+   "line": 3632,
+   "kind": "function"
+  },
+  {
+   "name": "detectCurrent",
+   "line": 3639,
+   "kind": "function"
+  },
+  {
+   "name": "translatePending",
+   "line": 3648,
+   "kind": "function"
+  },
+  {
+   "name": "translateAll",
+   "line": 3678,
+   "kind": "function"
+  },
+  {
+   "name": "translateDetected",
+   "line": 3680,
+   "kind": "function"
+  },
+  {
+   "name": "detectAll",
+   "line": 3701,
+   "kind": "function"
+  },
+  {
+   "name": "runAll",
+   "line": 3702,
+   "kind": "function"
+  },
+  {
+   "name": "translateBatches",
+   "line": 3742,
+   "kind": "function"
+  },
+  {
+   "name": "magicErase",
+   "line": 3774,
+   "kind": "function"
+  },
+  {
+   "name": "finishPoly",
+   "line": 3820,
+   "kind": "function"
+  },
+  {
+   "name": "readPoly",
+   "line": 3830,
+   "kind": "function"
+  },
+  {
+   "name": "readRegion",
+   "line": 3836,
+   "kind": "function"
+  },
+  {
+   "name": "exportPage",
+   "line": 3857,
+   "kind": "function"
+  },
+  {
+   "name": "exportPsd",
+   "line": 3863,
+   "kind": "function"
+  },
+  {
+   "name": "exportAll",
+   "line": 3872,
+   "kind": "function"
+  },
+  {
+   "name": "addFiles",
+   "line": 3894,
+   "kind": "function"
+  },
+  {
+   "name": "seriesOf",
+   "line": 3911,
+   "kind": "const/function"
+  },
+  {
+   "name": "chapterLabel",
+   "line": 3912,
+   "kind": "const/function"
+  },
+  {
+   "name": "projTitle",
+   "line": 3917,
+   "kind": "const/function"
+  },
+  {
+   "name": "byChapter",
+   "line": 3921,
+   "kind": "const/function"
+  },
+  {
+   "name": "chaptersOf",
+   "line": 3923,
+   "kind": "const/function"
+  },
+  {
+   "name": "seriesSorted",
+   "line": 3924,
+   "kind": "const/function"
+  },
+  {
+   "name": "loadProjects",
+   "line": 3926,
+   "kind": "function"
+  },
+  {
+   "name": "reloadPages",
+   "line": 3949,
+   "kind": "function"
+  },
+  {
+   "name": "openProject",
+   "line": 3956,
+   "kind": "function"
+  },
+  {
+   "name": "fillSeriesSelect",
+   "line": 3968,
+   "kind": "function"
+  },
+  {
+   "name": "nextChapter",
+   "line": 3975,
+   "kind": "function"
+  },
+  {
+   "name": "newProject",
+   "line": 3979,
+   "kind": "function"
+  },
+  {
+   "name": "editProject",
+   "line": 3991,
+   "kind": "function"
+  },
+  {
+   "name": "deleteProject",
+   "line": 4039,
+   "kind": "function"
+  },
+  {
+   "name": "openSeries",
+   "line": 4053,
+   "kind": "function"
+  },
+  {
+   "name": "openLibrary",
+   "line": 4098,
+   "kind": "function"
+  },
+  {
+   "name": "buildLibrary",
+   "line": 4106,
+   "kind": "function"
+  },
+  {
+   "name": "clearAllPages",
+   "line": 4171,
+   "kind": "function"
+  },
+  {
+   "name": "fillEngineFields",
+   "line": 4187,
+   "kind": "function"
+  },
+  {
+   "name": "readEngineFields",
+   "line": 4205,
+   "kind": "function"
+  },
+  {
+   "name": "fillModeFields",
+   "line": 4214,
+   "kind": "function"
+  },
+  {
+   "name": "pvlMB",
+   "line": 4230,
+   "kind": "function"
+  },
+  {
+   "name": "pvlRefresh",
+   "line": 4231,
+   "kind": "function"
+  },
+  {
+   "name": "pvlDownload",
+   "line": 4256,
+   "kind": "function"
+  },
+  {
+   "name": "openSettings",
+   "line": 4263,
+   "kind": "function"
+  },
+  {
+   "name": "chatgptStatus",
+   "line": 4286,
+   "kind": "function"
+  },
+  {
+   "name": "textCopy",
+   "line": 4352,
+   "kind": "function"
+  },
+  {
+   "name": "copyLayer",
+   "line": 4359,
+   "kind": "function"
+  },
+  {
+   "name": "pasteLayer",
+   "line": 4393,
+   "kind": "function"
+  },
+  {
+   "name": "pasteImage",
+   "line": 4422,
+   "kind": "function"
+  },
+  {
+   "name": "pasteTextBox",
+   "line": 4439,
+   "kind": "function"
+  },
+  {
+   "name": "clipTyping",
+   "line": 4448,
+   "kind": "const/function"
+  },
+  {
+   "name": "clipBlocked",
+   "line": 4452,
+   "kind": "const/function"
+  },
+  {
+   "name": "openLayerCtx",
+   "line": 4471,
+   "kind": "function"
+  },
+  {
+   "name": "isTr",
+   "line": 4529,
+   "kind": "const/function"
+  },
+  {
+   "name": "trList",
+   "line": 4530,
+   "kind": "const/function"
+  },
+  {
+   "name": "trOffset",
+   "line": 4533,
+   "kind": "function"
+  },
+  {
+   "name": "drawTrNums",
+   "line": 4543,
+   "kind": "function"
+  },
+  {
+   "name": "trNumAt",
+   "line": 4559,
+   "kind": "function"
+  },
+  {
+   "name": "toggleNums",
+   "line": 4567,
+   "kind": "function"
+  },
+  {
+   "name": "moveTr",
+   "line": 4576,
+   "kind": "function"
+  },
+  {
+   "name": "closeNumEdit",
+   "line": 4591,
+   "kind": "function"
+  },
+  {
+   "name": "openNumEdit",
+   "line": 4592,
+   "kind": "function"
+  },
+  {
+   "name": "askPx",
+   "line": 4625,
+   "kind": "function"
+  },
+  {
+   "name": "polyTool",
+   "line": 4631,
+   "kind": "const/function"
+  },
+  {
+   "name": "selActive",
+   "line": 4632,
+   "kind": "const/function"
+  },
+  {
+   "name": "polyPath",
+   "line": 4633,
+   "kind": "function"
+  },
+  {
+   "name": "selApply",
+   "line": 4639,
+   "kind": "function"
+  },
+  {
+   "name": "selSet",
+   "line": 4650,
+   "kind": "function"
+  },
+  {
+   "name": "selClear",
+   "line": 4685,
+   "kind": "function"
+  },
+  {
+   "name": "selAll",
+   "line": 4691,
+   "kind": "function"
+  },
+  {
+   "name": "selInvert",
+   "line": 4696,
+   "kind": "function"
+  },
+  {
+   "name": "drawSelOutline",
+   "line": 4703,
+   "kind": "function"
+  },
+  {
+   "name": "selSource",
+   "line": 4711,
+   "kind": "function"
+  },
+  {
+   "name": "copySelection",
+   "line": 4728,
+   "kind": "function"
+  },
+  {
+   "name": "copyVisible",
+   "line": 4740,
+   "kind": "function"
+  },
+  {
+   "name": "selGrow",
+   "line": 4749,
+   "kind": "function"
+  },
+  {
+   "name": "selFeather",
+   "line": 4800,
+   "kind": "function"
+  },
+  {
+   "name": "selTarget",
+   "line": 4811,
+   "kind": "function"
+  },
+  {
+   "name": "selErase",
+   "line": 4823,
+   "kind": "function"
+  },
+  {
+   "name": "selFill",
+   "line": 4833,
+   "kind": "function"
+  },
+  {
+   "name": "selWand",
+   "line": 4843,
+   "kind": "function"
+  },
+  {
+   "name": "transformActive",
+   "line": 4881,
+   "kind": "function"
+  },
+  {
+   "name": "startTransform",
+   "line": 4893,
+   "kind": "function"
+  },
+  {
+   "name": "tfDraw",
+   "line": 4949,
+   "kind": "function"
+  },
+  {
+   "name": "tfPreview",
+   "line": 4957,
+   "kind": "function"
+  },
+  {
+   "name": "tfLocal",
+   "line": 4970,
+   "kind": "const/function"
+  },
+  {
+   "name": "tfWorld",
+   "line": 4971,
+   "kind": "const/function"
+  },
+  {
+   "name": "tfHit",
+   "line": 4972,
+   "kind": "function"
+  },
+  {
+   "name": "tfHover",
+   "line": 4982,
+   "kind": "function"
+  },
+  {
+   "name": "tfDown",
+   "line": 4987,
+   "kind": "function"
+  },
+  {
+   "name": "tfMove",
+   "line": 4991,
+   "kind": "function"
+  },
+  {
+   "name": "drawTfUI",
+   "line": 5010,
+   "kind": "function"
+  },
+  {
+   "name": "showTfBar",
+   "line": 5031,
+   "kind": "function"
+  },
+  {
+   "name": "endTransform",
+   "line": 5042,
+   "kind": "function"
+  },
+  {
+   "name": "startPatchEdit",
+   "line": 5085,
+   "kind": "function"
+  },
+  {
+   "name": "peStrokeStart",
+   "line": 5114,
+   "kind": "function"
+  },
+  {
+   "name": "peStroke",
+   "line": 5124,
+   "kind": "function"
+  },
+  {
+   "name": "peUndo",
+   "line": 5157,
+   "kind": "function"
+  },
+  {
+   "name": "setPeSize",
+   "line": 5169,
+   "kind": "function"
+  },
+  {
+   "name": "drawPeUI",
+   "line": 5177,
+   "kind": "function"
+  },
+  {
+   "name": "showPeBar",
+   "line": 5194,
+   "kind": "function"
+  },
+  {
+   "name": "endPatchEdit",
+   "line": 5214,
+   "kind": "function"
+  },
+  {
+   "name": "startMaskEdit",
+   "line": 5261,
+   "kind": "function"
+  },
+  {
+   "name": "endMaskEdit",
+   "line": 5295,
+   "kind": "function"
+  },
+  {
+   "name": "startMerge",
+   "line": 5341,
+   "kind": "function"
+  },
+  {
+   "name": "mergeTexts",
+   "line": 5348,
+   "kind": "function"
+  },
+  {
+   "name": "txtCollect",
+   "line": 5378,
+   "kind": "function"
+  },
+  {
+   "name": "txtHead",
+   "line": 5388,
+   "kind": "const/function"
+  },
+  {
+   "name": "txtOneLine",
+   "line": 5390,
+   "kind": "const/function"
+  },
+  {
+   "name": "txtRender",
+   "line": 5391,
+   "kind": "function"
+  },
+  {
+   "name": "txtParse",
+   "line": 5409,
+   "kind": "function"
+  },
+  {
+   "name": "txtPlan",
+   "line": 5426,
+   "kind": "function"
+  },
+  {
+   "name": "txtNums",
+   "line": 5437,
+   "kind": "const/function"
+  },
+  {
+   "name": "txtCheck",
+   "line": 5438,
+   "kind": "function"
+  },
+  {
+   "name": "openTexts",
+   "line": 5451,
+   "kind": "function"
+  },
+  {
+   "name": "txtApply",
+   "line": 5456,
+   "kind": "function"
+  },
+  {
+   "name": "hasPage",
+   "line": 5492,
+   "kind": "const/function"
+  },
+  {
+   "name": "hasLayer",
+   "line": 5493,
+   "kind": "const/function"
+  },
+  {
+   "name": "hasSet",
+   "line": 5494,
+   "kind": "const/function"
+  },
+  {
+   "name": "paintSet",
+   "line": 5495,
+   "kind": "const/function"
+  },
+  {
+   "name": "buildMenus",
+   "line": 5623,
+   "kind": "function"
+  },
+  {
+   "name": "fillMenu",
+   "line": 5636,
+   "kind": "function"
+  },
+  {
+   "name": "openMenu",
+   "line": 5650,
+   "kind": "function"
+  },
+  {
+   "name": "openDrawer",
+   "line": 5662,
+   "kind": "function"
+  },
+  {
+   "name": "closeMenu",
+   "line": 5675,
+   "kind": "function"
+  },
+  {
+   "name": "openTr",
+   "line": 5683,
+   "kind": "function"
+  },
+  {
+   "name": "closeTr",
+   "line": 5689,
+   "kind": "function"
+  },
+  {
+   "name": "compact",
+   "line": 5704,
+   "kind": "const/function"
+  },
+  {
+   "name": "setSheet",
+   "line": 5705,
+   "kind": "function"
+  },
+  {
+   "name": "toggleSheet",
+   "line": 5711,
+   "kind": "const/function"
+  },
+  {
+   "name": "layoutMode",
+   "line": 5716,
+   "kind": "function"
+  },
+  {
+   "name": "fitTrBar",
+   "line": 5726,
+   "kind": "function"
+  },
+  {
+   "name": "isTextField",
+   "line": 5766,
+   "kind": "const/function"
+  },
+  {
+   "name": "fitKeyboard",
+   "line": 5767,
+   "kind": "function"
+  },
+  {
+   "name": "loadScript",
+   "line": 5784,
+   "kind": "function"
+  },
+  {
+   "name": "drawQr",
+   "line": 5792,
+   "kind": "function"
+  },
+  {
+   "name": "openLan",
+   "line": 5802,
+   "kind": "function"
+  },
+  {
+   "name": "applyPanels",
+   "line": 5842,
+   "kind": "function"
+  },
+  {
+   "name": "togglePagesPanel",
+   "line": 5849,
+   "kind": "function"
+  },
+  {
+   "name": "toggleDockPanel",
+   "line": 5850,
+   "kind": "function"
+  },
+  {
+   "name": "setCanvasOnly",
+   "line": 5857,
+   "kind": "function"
+  },
+  {
+   "name": "toggleCanvasOnly",
+   "line": 5863,
+   "kind": "function"
+  },
+  {
+   "name": "fsElement",
+   "line": 5876,
+   "kind": "function"
+  },
+  {
+   "name": "toggleFullscreen",
+   "line": 5877,
+   "kind": "function"
+  },
+  {
+   "name": "syncFullscreen",
+   "line": 5887,
+   "kind": "function"
+  },
+  {
+   "name": "keysList",
+   "line": 5937,
+   "kind": "const/function"
+  },
+  {
+   "name": "showKeys",
+   "line": 5938,
+   "kind": "function"
+  },
+  {
+   "name": "togglePenOnly",
+   "line": 5966,
+   "kind": "function"
+  },
+  {
+   "name": "showGestures",
+   "line": 5970,
+   "kind": "function"
+  },
+  {
+   "name": "previousBrush",
+   "line": 6097,
+   "kind": "function"
+  },
+  {
+   "name": "kritaKey",
+   "line": 6105,
+   "kind": "function"
+  },
+  {
+   "name": "clearLayerContent",
+   "line": 6134,
+   "kind": "function"
+  },
+  {
+   "name": "fitWidth",
+   "line": 6149,
+   "kind": "function"
+  },
+  {
+   "name": "saveOpts",
+   "line": 6182,
+   "kind": "function"
+  },
+  {
+   "name": "ocrStatus",
+   "line": 6189,
+   "kind": "function"
+  },
+  {
+   "name": "openOcr",
+   "line": 6195,
+   "kind": "function"
+  },
+  {
+   "name": "renderOcr",
+   "line": 6204,
+   "kind": "function"
+  },
+  {
+   "name": "installOcr",
+   "line": 6291,
+   "kind": "function"
+  },
+  {
+   "name": "checkOcrNeed",
+   "line": 6321,
+   "kind": "function"
+  },
+  {
+   "name": "init",
+   "line": 6351,
+   "kind": "function"
+  },
+  {
+   "name": "otherOf",
+   "line": 6397,
+   "kind": "const/function"
+  },
+  {
+   "name": "syncBase",
+   "line": 6398,
+   "kind": "function"
+  },
+  {
+   "name": "syncPatch",
+   "line": 6402,
+   "kind": "function"
+  },
+  {
+   "name": "mergeRemote",
+   "line": 6413,
+   "kind": "function"
+  },
+  {
+   "name": "syncPull",
+   "line": 6471,
+   "kind": "function"
+  },
+  {
+   "name": "syncRefresh",
+   "line": 6481,
+   "kind": "function"
+  },
+  {
+   "name": "syncIndex",
+   "line": 6488,
+   "kind": "function"
+  },
+  {
+   "name": "lockOwner",
+   "line": 6505,
+   "kind": "function"
+  },
+  {
+   "name": "syncTick",
+   "line": 6508,
+   "kind": "function"
+  },
+  {
+   "name": "syncSoon",
+   "line": 6535,
+   "kind": "function"
+  },
+  {
+   "name": "mkEl",
+   "line": 6537,
+   "kind": "const/function"
+  },
+  {
+   "name": "renderWho",
+   "line": 6539,
+   "kind": "function"
+  },
+  {
+   "name": "openUserDlg",
+   "line": 6567,
+   "kind": "function"
+  }
+ ],
+ "render.js": [
+  {
+   "name": "loadImg",
+   "line": 9,
+   "kind": "function"
+  },
+  {
+   "name": "imgNow",
+   "line": 21,
+   "kind": "const/function"
+  },
+  {
+   "name": "onImageLoaded",
+   "line": 22,
+   "kind": "const/function"
+  },
+  {
+   "name": "bPatches",
+   "line": 25,
+   "kind": "const/function"
+  },
+  {
+   "name": "preload",
+   "line": 26,
+   "kind": "function"
+  },
+  {
+   "name": "normalizeState",
+   "line": 37,
+   "kind": "function"
+  },
+  {
+   "name": "grpOf",
+   "line": 50,
+   "kind": "const/function"
+  },
+  {
+   "name": "shownIn",
+   "line": 51,
+   "kind": "const/function"
+  },
+  {
+   "name": "grpAlpha",
+   "line": 52,
+   "kind": "const/function"
+  },
+  {
+   "name": "fontFamily",
+   "line": 55,
+   "kind": "function"
+  },
+  {
+   "name": "fontWeight",
+   "line": 60,
+   "kind": "function"
+  },
+  {
+   "name": "fontCss",
+   "line": 64,
+   "kind": "function"
+  },
+  {
+   "name": "setSpacing",
+   "line": 67,
+   "kind": "function"
+  },
+  {
+   "name": "wrapWords",
+   "line": 71,
+   "kind": "function"
+  },
+  {
+   "name": "fitRect",
+   "line": 95,
+   "kind": "function"
+  },
+  {
+   "name": "textShapeMode",
+   "line": 106,
+   "kind": "function"
+  },
+  {
+   "name": "shapeOf",
+   "line": 107,
+   "kind": "function"
+  },
+  {
+   "name": "genShape",
+   "line": 116,
+   "kind": "function"
+  },
+  {
+   "name": "fitShape",
+   "line": 150,
+   "kind": "function"
+  },
+  {
+   "name": "fitShapeSkip",
+   "line": 204,
+   "kind": "function"
+  },
+  {
+   "name": "forcedLines",
+   "line": 276,
+   "kind": "function"
+  },
+  {
+   "name": "fitSpread",
+   "line": 287,
+   "kind": "function"
+  },
+  {
+   "name": "polyArea",
+   "line": 355,
+   "kind": "function"
+  },
+  {
+   "name": "zoneBubbles",
+   "line": 360,
+   "kind": "function"
+  },
+  {
+   "name": "fitZones",
+   "line": 373,
+   "kind": "function"
+  },
+  {
+   "name": "layoutZones",
+   "line": 409,
+   "kind": "function"
+  },
+  {
+   "name": "richRanges",
+   "line": 452,
+   "kind": "function"
+  },
+  {
+   "name": "richChars",
+   "line": 453,
+   "kind": "function"
+  },
+  {
+   "name": "richPack",
+   "line": 458,
+   "kind": "function"
+  },
+  {
+   "name": "segStyle",
+   "line": 470,
+   "kind": "function"
+  },
+  {
+   "name": "layoutRich",
+   "line": 482,
+   "kind": "function"
+  },
+  {
+   "name": "layoutText",
+   "line": 557,
+   "kind": "function"
+  },
+  {
+   "name": "layoutKeepLines",
+   "line": 563,
+   "kind": "function"
+  },
+  {
+   "name": "layoutVertical",
+   "line": 583,
+   "kind": "function"
+  },
+  {
+   "name": "drawVertical",
+   "line": 616,
+   "kind": "function"
+  },
+  {
+   "name": "layoutPlain",
+   "line": 633,
+   "kind": "function"
+  },
+  {
+   "name": "isDark",
+   "line": 694,
+   "kind": "function"
+  },
+  {
+   "name": "outlineColor",
+   "line": 698,
+   "kind": "function"
+  },
+  {
+   "name": "withRotation",
+   "line": 707,
+   "kind": "function"
+  },
+  {
+   "name": "maskRect",
+   "line": 725,
+   "kind": "function"
+  },
+  {
+   "name": "drawText",
+   "line": 729,
+   "kind": "function"
+  },
+  {
+   "name": "drawTextRaw",
+   "line": 759,
+   "kind": "function"
+  },
+  {
+   "name": "drawRichLines",
+   "line": 789,
+   "kind": "function"
+  },
+  {
+   "name": "strokePath",
+   "line": 818,
+   "kind": "function"
+  },
+  {
+   "name": "drawStroke",
+   "line": 828,
+   "kind": "function"
+  },
+  {
+   "name": "drawBox",
+   "line": 857,
+   "kind": "function"
+  },
+  {
+   "name": "hasClip",
+   "line": 872,
+   "kind": "const/function"
+  },
+  {
+   "name": "clipMix",
+   "line": 874,
+   "kind": "function"
+  },
+  {
+   "name": "clipGrab",
+   "line": 893,
+   "kind": "function"
+  },
+  {
+   "name": "drawPaintLayer",
+   "line": 903,
+   "kind": "function"
+  },
+  {
+   "name": "render",
+   "line": 947,
+   "kind": "function"
+  },
+  {
+   "name": "renderIso",
+   "line": 987,
+   "kind": "function"
+  },
+  {
+   "name": "liveDst",
+   "line": 1014,
+   "kind": "function"
+  },
+  {
+   "name": "liveReset",
+   "line": 1030,
+   "kind": "function"
+  },
+  {
+   "name": "liveRender",
+   "line": 1037,
+   "kind": "function"
+  },
+  {
+   "name": "psdGroups",
+   "line": 1105,
+   "kind": "function"
+  },
+  {
+   "name": "renderToBlob",
+   "line": 1123,
+   "kind": "function"
+  },
+  {
+   "name": "loadAgPsd",
+   "line": 1134,
+   "kind": "function"
+  },
+  {
+   "name": "mkCanvas",
+   "line": 1144,
+   "kind": "const/function"
+  },
+  {
+   "name": "hexRgb",
+   "line": 1145,
+   "kind": "const/function"
+  },
+  {
+   "name": "psFontName",
+   "line": 1156,
+   "kind": "function"
+  },
+  {
+   "name": "textLayer",
+   "line": 1163,
+   "kind": "function"
+  },
+  {
+   "name": "buildPsd",
+   "line": 1218,
+   "kind": "function"
+  }
+ ],
+ "brush.js": [
+  {
+   "name": "AUTO_TIP",
+   "line": 10,
+   "kind": "const/function"
+  },
+  {
+   "name": "PRESS",
+   "line": 11,
+   "kind": "const/function"
+  },
+  {
+   "name": "BI",
+   "line": 14,
+   "kind": "const/function"
+  },
+  {
+   "name": "brushForStroke",
+   "line": 32,
+   "kind": "function"
+  },
+  {
+   "name": "strokeLength",
+   "line": 39,
+   "kind": "function"
+  },
+  {
+   "name": "pcJitterColor",
+   "line": 45,
+   "kind": "function"
+  },
+  {
+   "name": "brushUrls",
+   "line": 69,
+   "kind": "function"
+  },
+  {
+   "name": "mulberry32",
+   "line": 76,
+   "kind": "function"
+  },
+  {
+   "name": "curveAt",
+   "line": 84,
+   "kind": "function"
+  },
+  {
+   "name": "erf",
+   "line": 97,
+   "kind": "function"
+  },
+  {
+   "name": "newCanvas",
+   "line": 103,
+   "kind": "const/function"
+  },
+  {
+   "name": "pageCanvas",
+   "line": 108,
+   "kind": "function"
+  },
+  {
+   "name": "releaseCanvas",
+   "line": 117,
+   "kind": "function"
+  },
+  {
+   "name": "tipKey",
+   "line": 125,
+   "kind": "function"
+  },
+  {
+   "name": "autoTipCanvas",
+   "line": 128,
+   "kind": "function"
+  },
+  {
+   "name": "imageTip",
+   "line": 168,
+   "kind": "function"
+  },
+  {
+   "name": "tinted",
+   "line": 198,
+   "kind": "function"
+  },
+  {
+   "name": "textureHoles",
+   "line": 211,
+   "kind": "function"
+  },
+  {
+   "name": "part0",
+   "line": 233,
+   "kind": "const/function"
+  },
+  {
+   "name": "strokeKey",
+   "line": 237,
+   "kind": "const/function"
+  },
+  {
+   "name": "brushReady",
+   "line": 240,
+   "kind": "function"
+  },
+  {
+   "name": "sensorValue",
+   "line": 247,
+   "kind": "function"
+  },
+  {
+   "name": "dynValue",
+   "line": 260,
+   "kind": "function"
+  },
+  {
+   "name": "dynMul",
+   "line": 276,
+   "kind": "function"
+  },
+  {
+   "name": "strokeState",
+   "line": 281,
+   "kind": "function"
+  },
+  {
+   "name": "estSize",
+   "line": 293,
+   "kind": "function"
+  },
+  {
+   "name": "spacingPx",
+   "line": 298,
+   "kind": "function"
+  },
+  {
+   "name": "dab",
+   "line": 304,
+   "kind": "function"
+  },
+  {
+   "name": "ldAdd",
+   "line": 435,
+   "kind": "function"
+  },
+  {
+   "name": "advanceStroke",
+   "line": 437,
+   "kind": "function"
+  },
+  {
+   "name": "cropStroke",
+   "line": 473,
+   "kind": "function"
+  },
+  {
+   "name": "drawBrushStroke",
+   "line": 488,
+   "kind": "function"
+  },
+  {
+   "name": "strokeBlit",
+   "line": 540,
+   "kind": "function"
+  },
+  {
+   "name": "cfParallel",
+   "line": 552,
+   "kind": "function"
+  },
+  {
+   "name": "parallelBlit",
+   "line": 556,
+   "kind": "function"
+  },
+  {
+   "name": "PC_DUAL",
+   "line": 588,
+   "kind": "const/function"
+  },
+  {
+   "name": "dualAdvance",
+   "line": 608,
+   "kind": "function"
+  },
+  {
+   "name": "dualCombine",
+   "line": 630,
+   "kind": "function"
+  },
+  {
+   "name": "dualDone",
+   "line": 664,
+   "kind": "function"
+  },
+  {
+   "name": "strokeTexture",
+   "line": 680,
+   "kind": "function"
+  },
+  {
+   "name": "brushPreview",
+   "line": 714,
+   "kind": "function"
+  },
+  {
+   "name": "imageTipOutline",
+   "line": 762,
+   "kind": "function"
+  },
+  {
+   "name": "simplifyLoop",
+   "line": 804,
+   "kind": "function"
+  },
+  {
+   "name": "brushOutlinePath",
+   "line": 822,
+   "kind": "function"
+  }
+ ],
+ "brushk.js": [
+  {
+   "name": "kSpline",
+   "line": 15,
+   "kind": "function"
+  },
+  {
+   "name": "kTransfer",
+   "line": 48,
+   "kind": "function"
+  },
+  {
+   "name": "kCurveAt",
+   "line": 69,
+   "kind": "function"
+  },
+  {
+   "name": "wrap01",
+   "line": 73,
+   "kind": "const/function"
+  },
+  {
+   "name": "wrapPM1",
+   "line": 74,
+   "kind": "const/function"
+  },
+  {
+   "name": "signPZ",
+   "line": 75,
+   "kind": "const/function"
+  },
+  {
+   "name": "kSensorRaw",
+   "line": 82,
+   "kind": "function"
+  },
+  {
+   "name": "kSensor",
+   "line": 117,
+   "kind": "function"
+  },
+  {
+   "name": "kComp",
+   "line": 125,
+   "kind": "function"
+  },
+  {
+   "name": "kSize",
+   "line": 145,
+   "kind": "function"
+  },
+  {
+   "name": "kRotLike",
+   "line": 151,
+   "kind": "function"
+  },
+  {
+   "name": "kHexRgb",
+   "line": 159,
+   "kind": "const/function"
+  },
+  {
+   "name": "kRgbHex",
+   "line": 160,
+   "kind": "const/function"
+  },
+  {
+   "name": "kHsv",
+   "line": 161,
+   "kind": "function"
+  },
+  {
+   "name": "kColor",
+   "line": 182,
+   "kind": "function"
+  },
+  {
+   "name": "kPassCanvas",
+   "line": 210,
+   "kind": "function"
+  },
+  {
+   "name": "kTexPattern",
+   "line": 231,
+   "kind": "function"
+  },
+  {
+   "name": "kAtlasCell",
+   "line": 258,
+   "kind": "function"
+  },
+  {
+   "name": "kSharpFlush",
+   "line": 267,
+   "kind": "function"
+  },
+  {
+   "name": "kCpuTip",
+   "line": 290,
+   "kind": "function"
+  },
+  {
+   "name": "kTinted",
+   "line": 302,
+   "kind": "function"
+  },
+  {
+   "name": "kSpinAngle",
+   "line": 318,
+   "kind": "function"
+  },
+  {
+   "name": "kHatchSep",
+   "line": 324,
+   "kind": "function"
+  },
+  {
+   "name": "kHatch",
+   "line": 336,
+   "kind": "function"
+  },
+  {
+   "name": "kHatchLines",
+   "line": 358,
+   "kind": "function"
+  },
+  {
+   "name": "kDab",
+   "line": 380,
+   "kind": "function"
+  },
+  {
+   "name": "kInfo",
+   "line": 591,
+   "kind": "function"
+  },
+  {
+   "name": "kLerp",
+   "line": 594,
+   "kind": "function"
+  },
+  {
+   "name": "kSpacing",
+   "line": 599,
+   "kind": "function"
+  },
+  {
+   "name": "kStrokeState",
+   "line": 604,
+   "kind": "function"
+  },
+  {
+   "name": "angDiff",
+   "line": 627,
+   "kind": "const/function"
+  },
+  {
+   "name": "kFanStep",
+   "line": 628,
+   "kind": "function"
+  },
+  {
+   "name": "kAdvance",
+   "line": 634,
+   "kind": "function"
+  },
+  {
+   "name": "kSketchTipAlpha",
+   "line": 640,
+   "kind": "function"
+  },
+  {
+   "name": "kSketchAdvance",
+   "line": 657,
+   "kind": "function"
+  },
+  {
+   "name": "kAdvanceDabs",
+   "line": 742,
+   "kind": "function"
+  },
+  {
+   "name": "kMaskComposite",
+   "line": 836,
+   "kind": "function"
+  },
+  {
+   "name": "kCrop",
+   "line": 851,
+   "kind": "function"
+  },
+  {
+   "name": "drawBrushStrokeK",
+   "line": 860,
+   "kind": "function"
+  }
+ ],
+ "kgl.js": [
+  {
+   "name": "kgProg",
+   "line": 129,
+   "kind": "function"
+  },
+  {
+   "name": "kglInit",
+   "line": 143,
+   "kind": "function"
+  },
+  {
+   "name": "kgTexture",
+   "line": 192,
+   "kind": "function"
+  },
+  {
+   "name": "kgImageTex",
+   "line": 201,
+   "kind": "function"
+  },
+  {
+   "name": "kgTarget",
+   "line": 220,
+   "kind": "function"
+  },
+  {
+   "name": "kgClear",
+   "line": 226,
+   "kind": "function"
+  },
+  {
+   "name": "kglWorth",
+   "line": 234,
+   "kind": "function"
+  },
+  {
+   "name": "kglBegin",
+   "line": 241,
+   "kind": "function"
+  },
+  {
+   "name": "kglEnd",
+   "line": 259,
+   "kind": "function"
+  },
+  {
+   "name": "kglDab",
+   "line": 274,
+   "kind": "function"
+  },
+  {
+   "name": "kglFlush",
+   "line": 293,
+   "kind": "function"
+  },
+  {
+   "name": "kglMask",
+   "line": 330,
+   "kind": "function"
+  },
+  {
+   "name": "kglCopyOut",
+   "line": 354,
+   "kind": "function"
+  },
+  {
+   "name": "kglParallel",
+   "line": 384,
+   "kind": "function"
+  },
+  {
+   "name": "kgPaste",
+   "line": 428,
+   "kind": "function"
+  },
+  {
+   "name": "kglReset",
+   "line": 437,
+   "kind": "function"
+  }
+ ],
+ "smudge.js": [
+  {
+   "name": "SM_HALTON",
+   "line": 10,
+   "kind": "const/function"
+  },
+  {
+   "name": "smInit",
+   "line": 137,
+   "kind": "function"
+  },
+  {
+   "name": "smTex",
+   "line": 175,
+   "kind": "function"
+  },
+  {
+   "name": "smFbo",
+   "line": 188,
+   "kind": "function"
+  },
+  {
+   "name": "smBegin",
+   "line": 195,
+   "kind": "function"
+  },
+  {
+   "name": "smTipTex",
+   "line": 209,
+   "kind": "function"
+  },
+  {
+   "name": "smRect",
+   "line": 215,
+   "kind": "function"
+  },
+  {
+   "name": "smHex",
+   "line": 221,
+   "kind": "const/function"
+  },
+  {
+   "name": "smDab",
+   "line": 224,
+   "kind": "function"
+  },
+  {
+   "name": "smShow",
+   "line": 297,
+   "kind": "function"
+  },
+  {
+   "name": "smPick",
+   "line": 320,
+   "kind": "function"
+  },
+  {
+   "name": "smTool",
+   "line": 379,
+   "kind": "function"
+  },
+  {
+   "name": "smEnd",
+   "line": 409,
+   "kind": "function"
+  },
+  {
+   "name": "smLive",
+   "line": 418,
+   "kind": "function"
+  }
+ ],
+ "raster.js": [
+  {
+   "name": "isRaster",
+   "line": 14,
+   "kind": "const/function"
+  },
+  {
+   "name": "rsKey",
+   "line": 15,
+   "kind": "const/function"
+  },
+  {
+   "name": "rsUid",
+   "line": 16,
+   "kind": "const/function"
+  },
+  {
+   "name": "rasterUrl",
+   "line": 17,
+   "kind": "function"
+  },
+  {
+   "name": "rsEntry",
+   "line": 19,
+   "kind": "function"
+  },
+  {
+   "name": "rasterCanvas",
+   "line": 31,
+   "kind": "function"
+  },
+  {
+   "name": "rsSeek",
+   "line": 38,
+   "kind": "function"
+  },
+  {
+   "name": "rsLoad",
+   "line": 59,
+   "kind": "function"
+  },
+  {
+   "name": "rsEnsure",
+   "line": 93,
+   "kind": "function"
+  },
+  {
+   "name": "rsCopy",
+   "line": 101,
+   "kind": "function"
+  },
+  {
+   "name": "rsApply",
+   "line": 103,
+   "kind": "function"
+  },
+  {
+   "name": "rsTrim",
+   "line": 123,
+   "kind": "function"
+  },
+  {
+   "name": "strokeRect",
+   "line": 136,
+   "kind": "function"
+  },
+  {
+   "name": "rsBakeStroke",
+   "line": 156,
+   "kind": "function"
+  },
+  {
+   "name": "rsBakePending",
+   "line": 192,
+   "kind": "function"
+  },
+  {
+   "name": "rsClear",
+   "line": 201,
+   "kind": "function"
+  },
+  {
+   "name": "rsSetFrom",
+   "line": 205,
+   "kind": "function"
+  },
+  {
+   "name": "canvasPng",
+   "line": 216,
+   "kind": "const/function"
+  },
+  {
+   "name": "rsUpload",
+   "line": 217,
+   "kind": "function"
+  },
+  {
+   "name": "rsSync",
+   "line": 227,
+   "kind": "function"
+  },
+  {
+   "name": "rsMissing",
+   "line": 255,
+   "kind": "function"
+  },
+  {
+   "name": "rsForget",
+   "line": 262,
+   "kind": "function"
+  }
+ ],
+ "krita.js": [
+  {
+   "name": "ptSub",
+   "line": 12,
+   "kind": "const/function"
+  },
+  {
+   "name": "mixPt",
+   "line": 14,
+   "kind": "function"
+  },
+  {
+   "name": "isNull",
+   "line": 19,
+   "kind": "const/function"
+  },
+  {
+   "name": "lineIntersect",
+   "line": 21,
+   "kind": "function"
+  },
+  {
+   "name": "StrokeSmoother",
+   "line": 30,
+   "kind": "class"
+  },
+  {
+   "name": "toLin",
+   "line": 220,
+   "kind": "const/function"
+  },
+  {
+   "name": "toSrgb",
+   "line": 221,
+   "kind": "const/function"
+  },
+  {
+   "name": "rgbToHsy",
+   "line": 222,
+   "kind": "function"
+  },
+  {
+   "name": "hsyToRgb",
+   "line": 245,
+   "kind": "function"
+  },
+  {
+   "name": "stepLuminosity",
+   "line": 260,
+   "kind": "function"
+  }
+ ],
+ "palette.js": [
+  {
+   "name": "recentBrushes",
+   "line": 13,
+   "kind": "function"
+  },
+  {
+   "name": "noteRecentBrush",
+   "line": 19,
+   "kind": "function"
+  },
+  {
+   "name": "paletteBrushes",
+   "line": 26,
+   "kind": "function"
+  },
+  {
+   "name": "presetLayout",
+   "line": 33,
+   "kind": "function"
+  },
+  {
+   "name": "presetSlot",
+   "line": 113,
+   "kind": "function"
+  },
+  {
+   "name": "noteRecentColor",
+   "line": 129,
+   "kind": "function"
+  },
+  {
+   "name": "histSorted",
+   "line": 137,
+   "kind": "function"
+  },
+  {
+   "name": "histAt",
+   "line": 146,
+   "kind": "function"
+  },
+  {
+   "name": "hueRGB",
+   "line": 154,
+   "kind": "function"
+  },
+  {
+   "name": "toHex",
+   "line": 158,
+   "kind": "const/function"
+  },
+  {
+   "name": "palFromHex",
+   "line": 159,
+   "kind": "function"
+  },
+  {
+   "name": "palHex",
+   "line": 168,
+   "kind": "const/function"
+  },
+  {
+   "name": "triVerts",
+   "line": 169,
+   "kind": "function"
+  },
+  {
+   "name": "drawColor",
+   "line": 174,
+   "kind": "function"
+  },
+  {
+   "name": "palPick",
+   "line": 228,
+   "kind": "function"
+  },
+  {
+   "name": "syncPalFg",
+   "line": 248,
+   "kind": "function"
+  },
+  {
+   "name": "palDrag",
+   "line": 255,
+   "kind": "function"
+  },
+  {
+   "name": "palDragEnd",
+   "line": 275,
+   "kind": "function"
+  },
+  {
+   "name": "buildPalette",
+   "line": 278,
+   "kind": "function"
+  },
+  {
+   "name": "placeKnob",
+   "line": 382,
+   "kind": "function"
+  },
+  {
+   "name": "syncHistBtn",
+   "line": 387,
+   "kind": "function"
+  },
+  {
+   "name": "syncBar",
+   "line": 388,
+   "kind": "function"
+  },
+  {
+   "name": "syncSide",
+   "line": 393,
+   "kind": "function"
+  },
+  {
+   "name": "buildSlots",
+   "line": 403,
+   "kind": "function"
+  },
+  {
+   "name": "palTagMenu",
+   "line": 444,
+   "kind": "function"
+  },
+  {
+   "name": "openPalette",
+   "line": 472,
+   "kind": "function"
+  },
+  {
+   "name": "closePalette",
+   "line": 486,
+   "kind": "function"
+  }
+ ],
+ "tags.js": [
+  {
+   "name": "allBrushes",
+   "line": 12,
+   "kind": "const/function"
+  },
+  {
+   "name": "brushTagsOf",
+   "line": 13,
+   "kind": "function"
+  },
+  {
+   "name": "tagKey",
+   "line": 17,
+   "kind": "const/function"
+  },
+  {
+   "name": "hasTag",
+   "line": 18,
+   "kind": "const/function"
+  },
+  {
+   "name": "isFav",
+   "line": 19,
+   "kind": "const/function"
+  },
+  {
+   "name": "byName",
+   "line": 20,
+   "kind": "const/function"
+  },
+  {
+   "name": "allTags",
+   "line": 22,
+   "kind": "function"
+  },
+  {
+   "name": "brushesWithTag",
+   "line": 35,
+   "kind": "function"
+  },
+  {
+   "name": "tagLabel",
+   "line": 36,
+   "kind": "const/function"
+  },
+  {
+   "name": "setTags",
+   "line": 38,
+   "kind": "function"
+  },
+  {
+   "name": "tagOp",
+   "line": 42,
+   "kind": "function"
+  },
+  {
+   "name": "refreshTags",
+   "line": 48,
+   "kind": "function"
+  },
+  {
+   "name": "seedTags",
+   "line": 52,
+   "kind": "function"
+  },
+  {
+   "name": "closeTagMenu",
+   "line": 60,
+   "kind": "function"
+  },
+  {
+   "name": "popMenu",
+   "line": 61,
+   "kind": "function"
+  },
+  {
+   "name": "menuItem",
+   "line": 75,
+   "kind": "function"
+  },
+  {
+   "name": "menuSep",
+   "line": 84,
+   "kind": "const/function"
+  },
+  {
+   "name": "brushTagMenu",
+   "line": 85,
+   "kind": "function"
+  },
+  {
+   "name": "decorateBrushItem",
+   "line": 107,
+   "kind": "function"
+  },
+  {
+   "name": "afterTagChange",
+   "line": 119,
+   "kind": "function"
+  },
+  {
+   "name": "tagBar",
+   "line": 127,
+   "kind": "function"
+  },
+  {
+   "name": "tagChips",
+   "line": 154,
+   "kind": "function"
+  },
+  {
+   "name": "importKritaTags",
+   "line": 174,
+   "kind": "function"
+  }
+ ],
+ "kslider.js": [
+  {
+   "name": "ksAll",
+   "line": 13,
+   "kind": "function"
+  },
+  {
+   "name": "ksUpgrade",
+   "line": 17,
+   "kind": "function"
+  }
+ ],
+ "addons.js": [
+  {
+   "name": "Addons",
+   "line": 18,
+   "kind": "const/function"
+  }
+ ]
+}

@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>YotiCraft</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#202022">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<!-- barra de menús -->
+<header class="menubar">
+  <div class="logo" title="YotiCraft · traductor y editor de manga">訳</div>
+  <button class="icon-btn m-only" id="btnMenu" title="Menú" aria-label="Menú"></button>
+  <nav id="menus"></nav>
+  <button class="icon-btn" id="btnUndo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"></button>
+  <button class="icon-btn" id="btnRedo" title="Rehacer (Ctrl+Mayús+Z)" aria-label="Rehacer"></button>
+  <div class="doc-title" id="docTitle" translate="no"></div>
+  <div class="spacer"></div>
+  <span class="who" id="who" translate="no" title="Quién está conectado"></span>
+  <span class="home" id="projHome"><span class="proj-box" id="projBox">
+    <select id="projSel" title="Capítulo abierto (agrupados por serie)"></select>
+    <button class="icon-btn" id="btnLib" title="Biblioteca: series y capítulos">☰</button>
+    <button class="icon-btn" id="btnProjNew" title="Nuevo capítulo">＋</button>
+    <button class="icon-btn" id="btnProjEdit" title="Capítulo: nombre, serie y glosario">✎</button>
+  </span></span>
+  <button class="icon-btn" id="btnNums" title="Orden de los textos a traducir: muestra u oculta su número (toca un número para cambiar el orden)" aria-label="Orden de los textos"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M10.5 8.5 12.5 7v10" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button class="icon-btn" id="btnCanvasOnly" title="Solo el lienzo (Tab): oculta menús y paneles" aria-label="Solo el lienzo"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M7 8h10v8H7z" stroke-width="1.4"/></svg></button>
+  <button class="icon-btn" id="btnFull" title="Pantalla completa (Ctrl+Mayús+F): oculta también la barra del navegador" aria-label="Pantalla completa"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button class="icon-btn d-only" id="btnSettings" title="Configuración (IA, lectura, borrado)">⚙</button>
+  <button class="sheet-btn m-only" data-sheet-btn="pages" title="Páginas y proyecto" aria-label="Páginas"><i></i><span>Páginas</span></button>
+  <button class="sheet-btn m-only" data-sheet-btn="props" title="Propiedades de lo que está elegido" aria-label="Propiedades"><i></i><span>Propiedades</span></button>
+  <button class="sheet-btn m-only" data-sheet-btn="layers" title="Capas e historial" aria-label="Capas"><i></i><span>Capas</span></button>
+</header>
+
+<!-- barra de opciones de la herramienta + traducción -->
+<div class="optbar">
+  <div class="opt-tool" id="optTool"></div>
+  <div class="opt-sep"></div>
+  <div id="toolOpts" class="tool-opts"></div>
+  <span class="home" id="trHome"><div class="tr-opts">
+    <span class="tr-langs"><select id="srcLang" title="Idioma de origen"></select>
+    <span class="arrow">→</span>
+    <select id="tgtLang" title="Idioma de destino"></select></span>
+    <label class="chk" title="Traducir también onomatopeyas"><input type="checkbox" id="optSfx"> SFX</label>
+    <label class="chk" title="Traducir texto de fondo (carteles, letreros)"><input type="checkbox" id="optBg"> Fondo</label>
+    <label class="chk" title="Usar las páginas anteriores como contexto"><input type="checkbox" id="optCtx" checked> Contexto</label>
+    <button id="btnDetect" title="Encontrar, leer y borrar los textos de la página, sin traducirlos todavía">Detectar página</button>
+    <button id="btnDetectAll" title="Detectar los textos de todas las páginas que faltan, sin traducir">Detectar todo</button>
+    <button id="btnTranslate" class="primary" title="Traducir la página abierta (si ya tiene textos detectados, solo los traduce)">Traducir página</button>
+    <button id="btnTranslateDet" title="Traducir solo los textos ya detectados (y revisados) de todas las páginas, sin volver a leer las imágenes">Traducir detectados</button>
+    <button id="btnTranslateAll" title="Traducir las páginas que faltan (las ya detectadas solo traducen sus textos, sin volver a leerlas)">Traducir todo</button>
+  </div></span>
+  <button id="btnTr" class="primary tr-btn" title="Idiomas, detectar y traducir">Traducir ▾</button>
+</div>
+
+<main class="work">
+  <!-- herramientas -->
+  <aside class="toolbox" id="toolbox"></aside>
+
+  <!-- páginas -->
+  <aside class="pages-panel" id="pagesPanel">
+    <div class="panel-h"><span>Páginas</span>
+      <button class="icon-btn pc-btn d-panel" id="pagesHide" title="Ocultar el panel de páginas (se vuelve a abrir con la pestaña del borde)" aria-label="Ocultar el panel">‹</button>
+      <span class="home" id="projSlot"></span>
+      <label class="icon-btn" title="Añadir páginas (imágenes, .cbz o .zip)">＋<span class="m-only">&nbsp;Añadir</span><input type="file" id="fileInput" multiple accept="image/*,.cbz,.zip" hidden></label>
+    </div>
+    <div id="pageList" class="page-list"></div>
+    <div class="panel-f"><button id="btnClearAll" class="ghost danger small">Borrar todas</button></div>
+  </aside>
+
+  <button class="edge-tab" id="edgeLeft" title="Mostrar el panel de páginas" aria-label="Mostrar el panel de páginas">›</button>
+
+  <!-- documento -->
+  <section class="docarea">
+    <div class="doc-tab" id="docTab" translate="no"></div>
+    <div class="viewport" id="viewport">
+      <div id="empty" class="empty">
+        <h2>Añade páginas para empezar</h2>
+        <p>Arrastra imágenes o un archivo .cbz / .zip aquí, o usa <b>Archivo → Añadir páginas</b>.</p>
+        <p><button class="primary" id="emptyAdd">Añadir páginas</button></p>
+        <p class="muted">Antes de traducir, pon tu API key en <b>⚙ Configuración</b>.</p>
+      </div>
+      <canvas id="canvas"></canvas>
+    </div>
+  </section>
+
+  <button class="edge-tab" id="edgeRight" title="Mostrar propiedades y capas" aria-label="Mostrar propiedades y capas">‹</button>
+
+  <!-- paneles -->
+  <aside class="dock" id="dock">
+    <section class="panel" id="propsPanel">
+      <div class="panel-tabs"><button class="on">Propiedades</button><button class="pc-btn d-panel" id="dockHide" title="Ocultar propiedades y capas (se vuelven a abrir con la pestaña del borde)" aria-label="Ocultar el panel">›</button></div>
+      <div class="panel-body" id="props"></div>
+    </section>
+    <section class="panel grow" id="layersPanel">
+      <div class="panel-tabs" id="dockTabs">
+        <button data-tab="layers" class="on">Capas</button>
+        <button data-tab="history">Historial</button>
+      </div>
+      <div class="panel-body flexcol" id="layersBody">
+        <div id="layerList" class="layer-list"></div>
+        <div class="layer-foot">
+          <button class="icon-btn" id="lyNewText" title="Nueva capa de texto">T</button>
+          <button class="icon-btn" id="lyNewBox" title="Nueva caja para tapar algo">▭</button>
+          <button class="icon-btn" id="lyNewPaint" title="Nueva capa de trazos (cada trazo se puede editar; Ctrl+Mayús+N)">✚</button>
+          <button class="icon-btn" id="lyNewRaster" title="Nueva capa de píxeles (como en Krita: lo pintado queda como píxeles)">▦</button>
+          <div class="spacer"></div>
+          <button class="icon-btn" id="lyUp" title="Subir capa (Ctrl+])">▲</button>
+          <button class="icon-btn" id="lyDown" title="Bajar capa (Ctrl+[)">▼</button>
+          <button class="icon-btn" id="lyDup" title="Duplicar capa (Ctrl+J)">⧉</button>
+          <button class="icon-btn" id="lyDel" title="Eliminar capa (Supr)">🗑</button>
+        </div>
+      </div>
+      <div class="panel-body" id="historyBody" hidden>
+        <div id="historyList" class="history-list"></div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<footer class="statusbar">
+  <input id="zoomInput" class="zoom-input" title="Zoom (Ctrl + rueda del mouse)" value="100%">
+  <input id="rotInput" class="zoom-input rot-input" title="Giro de la vista: 4 / 6 giran 15° · 5 lo deja derecho · Mayús+Espacio+arrastrar gira libre (Ctrl: de 15° en 15°) · dos dedos en la tablet" value="0.0°">
+  <button id="rotReset" class="rot-reset" title="Dejar la vista derecha (5)" hidden>⟲</button>
+  <span id="stDims" class="st-item"></span>
+  <span id="stLayers" class="st-item"></span>
+  <span id="stMsg" class="st-msg"></span>
+  <button id="btnCancel" class="st-cancel" hidden title="Cancelar el proceso (Esc)">✕ Cancelar</button>
+  <div class="spacer"></div>
+  <span id="stPos" class="st-item"></span>
+</footer>
+
+<!-- menú desplegable -->
+<div id="scrim" hidden></div>
+<div id="menuPop" class="menu-pop" hidden></div>
+<div id="trSheet" class="tr-sheet" hidden></div>
+
+<!-- configuración -->
+<div class="modal" id="settings" hidden>
+  <div class="dialog">
+    <h2>Configuración</h2>
+    <label>Cómo leer la página
+      <select id="cfgMode">
+        <option value="ai">IA con imagen: la IA encuentra, lee y traduce los globos</option>
+        <option value="local">Local: tu PC encuentra y lee los globos; solo se traduce el texto</option>
+      </select>
+    </label>
+    <div id="cfgModeHelp" class="help"></div>
+    <div class="help"><a href="#" id="cfgOcrLink">¿Qué idiomas puedo leer en modo local? → Idiomas y OCR</a></div>
+    <label id="rowLocalTr">Traductor en modo local
+      <select id="cfgLocalTr">
+        <option value="ai">IA (el motor de abajo, solo texto: 1 solicitud corta por página)</option>
+        <option value="google">Google Translate (gratis, sin key, peor calidad)</option>
+      </select>
+    </label>
+    <div id="rowBatch"><label>Páginas por consulta al traducir todo (modo local)
+      <input type="number" id="cfgBatch" min="1" max="10" value="4">
+    </label>
+    <div class="help">Se leen varias páginas en tu PC y todos sus textos van en una sola consulta: la IA tiene más contexto y se hacen muchas menos solicitudes. 1 = de a una página.</div></div>
+    <div id="rowOcrEng"><label>Lector de texto de los demás idiomas (modo local y «Leer zona» con OCR)
+      <select id="cfgOcrEng">
+        <option value="auto">Automático: RapidOCR si ya descargaste su modelo; si no, el de Windows</option>
+        <option value="rapid">RapidOCR (lee mejor las letras de cómic)</option>
+        <option value="windows">OCR de Windows</option>
+        <option value="paddlevl_zone">PaddleOCR-VL en «Leer zona»; al detectar la página, el automático</option>
+        <option value="paddlevl">PaddleOCR-VL siempre (el más preciso, más lento)</option>
+      </select>
+    </label>
+    <div class="pvl-row"><span id="pvlState" class="muted">PaddleOCR-VL: revisando…</span>
+      <button class="small" id="pvlGet" hidden>Descargar PaddleOCR-VL</button>
+      <progress id="pvlBar" max="1" value="0" hidden></progress></div>
+    <div class="help">El japonés siempre lo lee manga-ocr. PaddleOCR-VL es un modelo de visión que corre en tu PC (usa la tarjeta gráfica si puede): lee mejor las letras dibujadas, los símbolos como ♡ y los globos con fondo sucio. Se descarga una vez (~1.9 GB). Los modelos de RapidOCR (uno por alfabeto, 8-17 MB) se descargan en <a href="#" id="cfgOcrLink2">Ayuda → Idiomas y OCR</a>.</div></div>
+
+    <label>Motor de IA
+      <select id="cfgEngine"></select>
+    </label>
+    <div id="cfgEngineHelp" class="help"></div>
+    <div id="rowChatgpt" hidden><div class="row cg-row"><span id="cgState" class="cg-state">Revisando…</span>
+      <button id="cgConnect">Conectar con ChatGPT</button><button id="cgDisc" class="ghost">Desconectar</button></div>
+      <div class="help" id="cgHelp"></div></div>
+    <label id="rowKey">API key
+      <input type="password" id="cfgKey" autocomplete="off" placeholder="Pega tu API key">
+    </label>
+    <label id="rowBase">URL base
+      <input type="text" id="cfgBase">
+    </label>
+    <label>Modelo
+      <div class="row"><input type="text" id="cfgModel" list="modelList"><datalist id="modelList"></datalist>
+      <button id="btnListModels" class="ghost">Ver modelos</button></div>
+    </label>
+    <label>Modelo de respaldo (se usa si el principal está saturado; vacío = ninguno)
+      <input type="text" id="cfgFallback" list="modelList" placeholder="ej. gemini-flash-lite-latest">
+    </label>
+    <div id="rowCtx"><label>Contexto de Ollama (tokens)
+      <input type="number" id="cfgCtx" min="2048" max="131072" step="1024" placeholder="16384">
+    </label>
+    <div class="help">Cuánto texto puede leer y escribir el modelo de una vez. Con menos de 16384 se cortan las consultas de varias páginas; más contexto usa más memoria.</div></div>
+    <label>Coordenadas de las cajas
+      <select id="cfgCoords">
+        <option value="norm">Normalizadas 0-1000 (Gemini, Qwen-VL)</option>
+        <option value="pixels">En píxeles (Claude, GPT)</option>
+      </select>
+    </label>
+    <label>Borrado de texto sobre el dibujo (onomatopeyas, carteles)
+      <select id="cfgInpaint">
+        <option value="lama">IA local (LaMa): reconstruye el dibujo. La primera vez descarga 208 MB</option>
+        <option value="simple">Simple: más rápido, puede dejar manchas</option>
+      </select>
+    </label>
+    <label>Instrucciones extra para la IA (estilo, nombres; el glosario de cada serie va en ✎ del proyecto)
+      <textarea id="cfgExtra" rows="4" placeholder="Ej.: Usa español de Chile informal. 'Senpai' se deja igual."></textarea>
+    </label>
+    <div class="sec-h" style="margin-top:10px">Qué no detectar</div>
+    <label class="chkline"><input type="checkbox" id="cfgSkipNumbers"> Números sueltos (páginas, horas, fechas)</label>
+    <label class="chkline"><input type="checkbox" id="cfgSkipCredits"> Créditos, promociones y marcas de agua</label>
+    <label class="chkline"><input type="checkbox" id="cfgSkipProfiles"> Fichas de personaje (nombre y edad)</label>
+    <label class="chkline"><input type="checkbox" id="cfgSkipRepeated"> Marcas de agua repetidas en varias páginas</label>
+    <div class="help">Se aplica al detectar (local o IA) y a «Traducir todo». Los créditos piden varias señales (varias palabras de crédito, o estar en el borde o en vertical): un diálogo que menciona «autor» o «a la venta» no se quita. La marca repetida se reconoce porque aparece en la misma esquina y tamaño en 3 páginas o más, sin mirar el color; se quita al usar los botones de limpieza. «Leer zona» nunca filtra.</div>
+    <label class="chkline"><input type="checkbox" id="cfgRefine"> Revisar cada traducción (segunda pasada)</label>
+    <div class="help">Después de traducir, la IA relee el original y su traducción y corrige errores, nombres y lo que suene poco natural. Mejora la calidad, sobre todo con modelos locales, pero tarda más o menos el doble (es solo texto: no vuelve a mandar la imagen).</div>
+    <div class="dialog-actions">
+      <span id="cfgStatus" class="muted"></span>
+      <button id="cfgCancel" class="ghost">Cancelar</button>
+      <button id="cfgSave" class="primary">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- capítulo / proyecto -->
+<div class="modal" id="projDlg" hidden>
+  <div class="dialog">
+    <h2 id="projTitle">Capítulo</h2>
+    <label>Serie
+      <select id="projSeries"></select>
+    </label>
+    <div class="row2">
+      <label>Capítulo / número
+        <input type="text" id="projChapter" placeholder="1, 2, Extra…">
+      </label>
+      <label>Nombre (opcional)
+        <input type="text" id="projName" placeholder="Título del capítulo">
+      </label>
+    </div>
+    <label>Sentido de lectura
+      <select id="projReading">
+        <option value="">Igual que la serie</option>
+        <option value="rtl">De derecha a izquierda (manga)</option>
+        <option value="ltr">De izquierda a derecha (cómic, manhwa, webtoon)</option>
+      </select>
+    </label>
+    <label>Glosario de este capítulo (se suma al de la serie)
+      <textarea id="projGlossary" rows="5" placeholder="Solo lo que sea propio de este capítulo. Lo general va en el glosario de la serie."></textarea>
+    </label>
+    <div class="dialog-actions">
+      <button id="projDelete" class="ghost danger">Borrar capítulo</button>
+      <span class="muted"></span>
+      <button id="projCancel" class="ghost">Cancelar</button>
+      <button id="projSave" class="primary">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- todos los textos: copiar los originales numerados y pegar traducciones hechas en otro lado -->
+<div class="modal" id="txtDlg" hidden>
+  <div class="dialog txt-dialog">
+    <h2>Textos del capítulo</h2>
+    <div class="txt-opts">
+      <label class="chkline"><input type="radio" name="txtScope" value="all" checked> Todo el capítulo</label>
+      <label class="chkline"><input type="radio" name="txtScope" value="page"> Solo esta página</label>
+    </div>
+    <div class="help">Los textos detectados o leídos, numerados en orden de lectura (los que borraste no aparecen; las páginas omitidas tampoco).
+      Copia los originales, tradúcelos donde quieras y pega la traducción a la derecha con los mismos números.
+      Las líneas que empiezan con # son títulos y no cuentan.</div>
+    <div class="txt-cols">
+      <label>Originales
+        <textarea id="txtOrig" readonly spellcheck="false"></textarea>
+      </label>
+      <label>Traducciones (ya trae las actuales; edítalas o pega las tuyas)
+        <textarea id="txtTrans" spellcheck="false"></textarea>
+      </label>
+    </div>
+    <div class="txt-check" id="txtCheck"></div>
+    <div class="dialog-actions">
+      <button id="txtCopy" class="ghost">Copiar originales</button>
+      <span class="muted"></span>
+      <button id="txtCancel" class="ghost">Cerrar</button>
+      <button id="txtApply" class="primary">Aplicar traducciones</button>
+    </div>
+  </div>
+</div>
+
+<!-- serie -->
+<div class="modal" id="serDlg" hidden>
+  <div class="dialog">
+    <h2 id="serTitle">Serie</h2>
+    <div class="row2">
+      <label>Nombre
+        <input type="text" id="serName" placeholder="Nombre del manga">
+      </label>
+      <label>Tipo
+        <select id="serType">
+          <option value="serie">Serie</option>
+          <option value="saga">Saga</option>
+          <option value="oneshot">Oneshot</option>
+          <option value="volumen">Volumen / tomo</option>
+          <option value="antologia">Antología</option>
+          <option value="otro">Otro</option>
+        </select>
+      </label>
+    </div>
+    <label>Sentido de lectura
+      <select id="serReading">
+        <option value="">Automático: según el idioma de origen (japonés, chino y árabe de derecha a izquierda)</option>
+        <option value="rtl">De derecha a izquierda (manga, aunque esté traducido a otro idioma)</option>
+        <option value="ltr">De izquierda a derecha (cómic, manhwa, manhua, webtoon)</option>
+      </select>
+    </label>
+    <div class="help">Ordena los globos de cada página y, si un globo tiene dos bloques de texto lado a lado, cuál se lee primero. Cada capítulo puede cambiarlo.</div>
+    <label>Glosario de la serie (vale para todos sus capítulos; la IA lo respeta siempre)
+      <textarea id="serGlossary" rows="9" placeholder="香奈 = Kana&#10;先輩 = senpai (no traducir)&#10;魔法少女 = chica mágica&#10;Kana habla de forma muy informal; el profesor, formal."></textarea>
+    </label>
+    <div class="help">Una regla por línea: nombres, términos, apodos o cómo habla cada personaje.</div>
+    <div class="dialog-actions">
+      <button id="serDelete" class="ghost danger">Borrar serie</button>
+      <span class="muted"></span>
+      <button id="serCancel" class="ghost">Cancelar</button>
+      <button id="serSave" class="primary">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- pinceles -->
+<div class="modal" id="brushDlg" hidden>
+  <div class="dialog brush-dialog">
+    <div class="br-head">
+      <h2>Pinceles</h2>
+      <input type="search" id="brFilter" placeholder="Buscar pincel…">
+      <select id="brGroup"></select>
+      <button id="brKrTags" class="ghost" title="Trae las etiquetas que pusiste en Krita (también «★ My Favorites») a los pinceles importados aquí. Solo se leen: Krita no cambia">Etiquetas de Krita</button>
+      <button id="brImport" class="ghost" title="Krita: .kpp, .bundle · GIMP: .gbr, .gih · Photoshop: .abr (solo puntas) · imágenes .png/.jpg">Importar…</button>
+      <input type="file" id="brFile" multiple accept=".kpp,.bundle,.zip,.myb,.brushset,.brush,.gbr,.gih,.abr,.svg,.png,.jpg,.jpeg,.webp" hidden>
+    </div>
+    <div class="br-body">
+      <div class="br-list" id="brList"></div>
+      <div class="br-edit" id="brEdit"></div>
+    </div>
+    <div class="dialog-actions">
+      <span class="muted" id="brInfo">Suelta aquí archivos de pinceles para importarlos.</span>
+      <button id="brClose" class="primary">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- biblioteca -->
+<div class="modal" id="libDlg" hidden>
+  <div class="dialog lib-dialog">
+    <h2>Biblioteca</h2>
+    <div class="lib-tools">
+      <input type="search" id="libFilter" placeholder="Buscar serie o capítulo…">
+      <button id="libNewSeries" class="ghost">＋ Serie</button>
+      <button id="libNewChapter" class="ghost">＋ Capítulo suelto</button>
+    </div>
+    <div class="lib-list" id="libList"></div>
+    <div class="dialog-actions">
+      <span class="muted">Clic en un capítulo para abrirlo. Arrástralo sobre otra serie para moverlo.</span>
+      <button id="libClose" class="primary">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- atajos -->
+<div class="modal" id="keysDlg" hidden>
+  <div class="dialog">
+    <h2 id="keysTitle">Atajos de teclado</h2>
+    <div id="keysProfile" class="keys-profile"><label>Perfil de atajos
+      <select id="keysProf"><option value="app">Este programa</option><option value="krita">Como Krita</option></select></label>
+      <span class="help">«Como Krita» usa las teclas de Krita (E borrador, I/O opacidad, K/L color, P cuentagotas, T mover, V línea, rueda = zoom…).</span></div>
+    <div id="keysList" class="keys"></div>
+    <div class="dialog-actions"><button class="primary" id="keysClose">Cerrar</button></div>
+  </div>
+</div>
+
+<!-- usar desde el móvil o la tablet -->
+<div class="modal" id="lanDlg" hidden>
+  <div class="dialog">
+    <h2>Usar en el móvil o la tablet</h2>
+    <div id="lanBody"></div>
+    <div class="dialog-actions"><span class="muted"></span><button class="primary" id="lanClose">Cerrar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="userDlg" hidden>
+  <div class="dialog user-dlg">
+    <h2>¿Quién eres?</h2>
+    <p class="help">Tu nombre y tu color se ven en los textos que estás editando, para que los demás sepan quién está trabajando en cada uno. Se guarda en este dispositivo.</p>
+    <label>Nombre <input type="text" id="userName" maxlength="40" autocomplete="off" placeholder="Ej.: Bastián"></label>
+    <div class="user-colors" id="userColors"></div>
+    <div class="dialog-actions"><span class="spacer"></span><button class="ghost" id="userCancel">Cancelar</button><button id="userOk">Listo</button></div>
+  </div>
+</div>
+<div class="modal" id="ocrDlg" hidden>
+  <div class="dialog">
+    <h2 id="ocrTitle">Idiomas y OCR</h2>
+    <div id="ocrBody"></div>
+    <div class="dialog-actions">
+      <label class="chkline" id="ocrMuteRow" hidden><input type="checkbox" id="ocrMute"> No volver a avisar</label>
+      <span class="spacer"></span>
+      <button id="ocrUseAi" hidden>Cambiar a «IA con imagen»</button>
+      <button class="primary" id="ocrClose">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="fontInput" accept=".ttf,.otf,.woff,.woff2" multiple hidden>
+<div id="toast"></div>
+<!-- «solo el lienzo»: controles flotantes para salir (sirven con el dedo, sin teclado) -->
+<div class="co-bar" id="coBar">
+  <button id="coPal" title="Paleta: pinceles, color, giro y zoom" aria-label="Paleta"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.2"/></svg></button>
+  <button id="coFull" title="Pantalla completa (Ctrl+Mayús+F)" aria-label="Pantalla completa"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button id="coExit" title="Volver a mostrar menús y paneles (Tab)">Salir</button>
+</div>
+<script src="/static/i18n.js"></script>
+<script src="/static/kslider.js"></script>
+<script src="/static/krita.js"></script>
+<script src="/static/brush.js"></script>
+<script src="/static/brushk.js"></script>
+<script src="/static/kgl.js"></script>
+<script src="/static/smudge.js"></script>
+<script src="/static/render.js"></script>
+<script src="/static/raster.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/workspace.js"></script>
+<script src="/static/addons.js"></script>
+<script src="/static/tags.js"></script>
+<script src="/static/palette.js"></script>
+<script src="/static/diag.js"></script>
+</body>
+</html>
