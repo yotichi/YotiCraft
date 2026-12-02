@@ -818,3 +818,8 @@ body.ws-edit .dock > .ws-split::after { background: #3f7fb5aa; }
 .nsz-v { min-width: 36px; color: var(--muted); }
 .nsz-over { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow: auto; margin-top: 6px; }
 .nsz-over .h { width: 100%; font-size: 12px; color: #f0b37e; }
+
+/* tablet/celular: el panel de la hoja (Propiedades o Capas) ocupa todo el alto de la hoja */
+@media (max-width: 900px), (max-height: 520px) {
+  .dock > #propsPanel, .dock > #layersPanel { flex: 1 1 0 !important; max-height: none !important; }
+}

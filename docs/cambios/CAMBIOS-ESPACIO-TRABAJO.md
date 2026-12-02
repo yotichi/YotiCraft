@@ -70,3 +70,12 @@ Ahí los paneles flotantes y los lados no se aplican, pero lo oculto y el orden 
 - index.html: los idiomas van juntos en `.tr-langs`.
 - Estilos al final de app.css.
 - server.py: `/api/workspaces`.
+
+## Corrección: tablet y celular
+
+El orden de los paneles de escritorio se aplicaba también en pantallas chicas. Eso causaba dos problemas:
+- las herramientas aparecían arriba en vez de abajo;
+- la hoja de Propiedades quedaba recortada, ocupando solo una parte de su alto.
+
+Ahora, en pantallas chicas, `wsSides` quita el orden y los anchos que pone en línea y deja que mande el CSS de pantallas chicas. Además, el panel de la hoja ocupa todo su alto. En el PC no cambia nada.
+

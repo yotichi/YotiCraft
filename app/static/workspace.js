@@ -160,6 +160,10 @@ function wsSides(P) {
   const dl = $("#dockL");
   if (dl) { dl.style.order = 25; dl.style.width = (P && ((P.panels || {}).dockL || {}).w) ? P.panels.dockL.w + "px" : ""; }
   const all = [tb, pg, dk, el, er, doc];
+  if (compact()) {  // tablet/celular: el orden y los anchos los pone el CSS de pantallas chicas (herramientas abajo, hoja de paneles)
+    for (const x of [...all, dl]) if (x) { x.style.order = ""; x.style.width = ""; }
+    return;
+  }
   if (!P) P = { panels: {} };  // sin perfil: el orden original (también ordena la columna izquierda nueva)
   const side = (k, def) => (((P.panels || {})[k] || {}).side || def);
   const s = { toolbox: side("toolbox", "left"), pages: side("pages", "left"), dock: side("dock", "right") };
