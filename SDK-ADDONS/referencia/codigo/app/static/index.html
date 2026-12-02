@@ -79,7 +79,7 @@
       <div id="empty" class="empty">
         <h2>Añade páginas para empezar</h2>
         <p>Arrastra imágenes o un archivo .cbz / .zip aquí, o usa <b>Archivo → Añadir páginas</b>.</p>
-        <p><button class="primary" id="emptyAdd">Añadir páginas</button></p>
+        <p><button class="primary" id="emptyAdd">Añadir páginas</button> <button id="emptyFolders" title="Elige capítulos de la carpeta de tus trabajos en el PC (también desde la tablet)">Abrir desde mis carpetas</button></p>
         <p class="muted">Antes de traducir, pon tu API key en <b>⚙ Configuración</b>.</p>
       </div>
       <canvas id="canvas"></canvas>
@@ -212,6 +212,10 @@
     <label>Instrucciones extra para la IA (estilo, nombres; el glosario de cada serie va en ✎ del proyecto)
       <textarea id="cfgExtra" rows="4" placeholder="Ej.: Usa español de Chile informal. 'Senpai' se deja igual."></textarea>
     </label>
+    <label>Carpeta de mis trabajos (en este PC)
+      <input id="cfgWorkRoot" placeholder="Ej.: F:\ProgresoTraduccion" spellcheck="false">
+    </label>
+    <div class="help" id="cfgWorkRootHelp">Con una subcarpeta por serie y dentro los capítulos (.cbz, .zip o carpetas de imágenes). Desde <b>Archivo → Abrir desde mis carpetas</b> los eliges, también desde la tablet. Solo se leen: nunca se borra ni se cambia nada ahí.</div>
     <div class="sec-h" style="margin-top:10px">Qué no detectar</div>
     <label class="chkline"><input type="checkbox" id="cfgSkipNumbers"> Números sueltos (páginas, horas, fechas)</label>
     <label class="chkline"><input type="checkbox" id="cfgSkipCredits"> Créditos, promociones y marcas de agua</label>
@@ -291,6 +295,33 @@
   </div>
 </div>
 
+<div class="modal" id="nszDlg" hidden>
+  <div class="dialog nsz-dialog">
+    <h2>Normalizar tamaño de texto</h2>
+    <div class="txt-opts">
+      <label class="chkline"><input type="radio" name="nszScope" value="all" checked> Todas las páginas</label>
+      <label class="chkline"><input type="radio" name="nszScope" value="page"> Solo esta página</label>
+    </div>
+    <div class="nsz-opts">
+      <label class="chkline"><input type="checkbox" id="nszSfx"> Incluir onomatopeyas (SFX)</label>
+      <label class="chkline"><input type="checkbox" id="nszKeep" checked> Respetar los que cambié a mano después de normalizar</label>
+    </div>
+    <div class="nsz-hist" id="nszHist"></div>
+    <div class="nsz-stats" id="nszStats"></div>
+    <div class="r nsz-row"><span class="l">Recortar extremos</span>
+      <input type="range" id="nszTrim" min="0" max="25" step="1" value="15"><span id="nszTrimV" class="nsz-v">15 %</span></div>
+    <div class="r nsz-row"><span class="l">Tamaño objetivo</span>
+      <input type="number" id="nszTarget" min="4" max="400" step="1"><span class="nsz-v">px</span>
+      <button class="ghost small" id="nszUseMean" title="Volver a poner la media recortada">↺ media</button></div>
+    <div class="help" id="nszHelp"></div>
+    <div class="nsz-over" id="nszOver"></div>
+    <div class="dialog-actions">
+      <button id="nszClose" class="ghost">Cerrar</button>
+      <button id="nszApply" class="primary">Aplicar</button>
+    </div>
+  </div>
+</div>
+
 <!-- serie -->
 <div class="modal" id="serDlg" hidden>
   <div class="dialog">
@@ -354,6 +385,19 @@
 </div>
 
 <!-- biblioteca -->
+<div class="modal" id="fldDlg" hidden>
+  <div class="dialog lib-dialog fld-dialog">
+    <h2>Abrir desde mis carpetas</h2>
+    <div class="fld-crumbs" id="fldCrumbs"></div>
+    <div class="lib-list fld-list" id="fldList"></div>
+    <div class="fld-sel" id="fldSel"></div>
+    <div class="dialog-actions">
+      <button id="fldClose" class="ghost">Cerrar</button>
+      <button id="fldCurrent" disabled title="Las páginas de lo elegido se suman al capítulo que tienes abierto">Añadir al capítulo abierto</button>
+      <button id="fldNew" class="primary" disabled title="Cada archivo elegido se abre como un capítulo nuevo, en la serie con el nombre de su carpeta">Crear capítulos nuevos</button>
+    </div>
+  </div>
+</div>
 <div class="modal" id="libDlg" hidden>
   <div class="dialog lib-dialog">
     <h2>Biblioteca</h2>

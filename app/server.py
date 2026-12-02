@@ -83,7 +83,7 @@ def list_projects():
             meta = _read_json(d / "project.json", {})
             out.append({"id": pid, "folder": d.relative_to(PROJECTS).as_posix(), "name": meta.get("name", d.name), "glossary": meta.get("glossary", ""),
                         "created": meta.get("created", 0), "series": meta.get("series") or None,
-                        "chapter": meta.get("chapter", ""), "reading": meta.get("reading", ""),
+                        "chapter": meta.get("chapter", ""), "reading": meta.get("reading", ""), "source": meta.get("source", ""),
                         "pages": len(_read_json(d / "pages.json", []))})
     return sorted(out, key=lambda p: p["created"])
 
@@ -106,7 +106,7 @@ def get_series(sid):
     return next((x for x in list_series() if x.get("id") == sid), None) if sid else None
 
 
-def create_project(name, series=None, chapter=""):
+def create_project(name, series=None, chapter="", source=""):
     import time
     pid = "p" + uuid.uuid4().hex[:8]
     d = PROJECTS / pid  # se crea aquí y enseguida se mueve a <serie>/<capítulo>
@@ -115,7 +115,7 @@ def create_project(name, series=None, chapter=""):
     _write_json(d / "project.json", {"id": pid, "name": name or ("" if chapter else "Proyecto nuevo"), "glossary": "",
                                      "created": time.time(),
                                      "series": series if get_series(series) else None,
-                                     "chapter": str(chapter or "")})
+                                     "chapter": str(chapter or ""), "source": str(source or "")})
     _write_json(d / "pages.json", [])
     with _DIRS_LOCK:
         _DIRS[pid] = d
@@ -788,7 +788,9 @@ def get_config(request: Request):
 
 
 @app.post("/api/config")
-def set_config(cfg: dict = Body(...)):
+def set_config(request: Request, cfg: dict = Body(...)):
+    if not is_local(request):  # la carpeta de trabajos del PC solo se elige desde el PC
+        cfg["work_root"] = load_config().get("work_root", "")
     CONFIG.write_text(json.dumps(_keep_keys(cfg), ensure_ascii=False, indent=2), "utf-8")
     try:
         globals().get("ADDONS") and ADDONS.emit("config.saved", cfg)
@@ -1727,14 +1729,53 @@ async def save_text_mask(pid: str, bid: str = Form(...), file: UploadFile = File
     return {"w": im.width, "h": im.height, "url": f"{proj_url()}/patches/{name}"}
 
 
+ERASE_ENGINES = {"lama", "color", "chatgpt", "openai", "gemini"}
+
+
+def _erase_crop(img, m, engine):
+    """Reconstruye lo marcado (m: 0/1) en el recorte img con el motor elegido. Devuelve (imagen, método)."""
+    import cv2
+    import httpx
+    import zonas
+    if engine == "color":
+        try:
+            return zonas.quitar_color(img, m), "color"
+        except zonas.ZonaError as err:
+            raise HTTPException(400, str(err))
+    if engine in zonas.NUBE:
+        _check_cancel()
+        try:
+            return zonas.nube(engine, img, m, load_config()), engine
+        except zonas.ZonaError as err:
+            raise HTTPException(400, str(err))
+        except httpx.HTTPError as err:
+            raise HTTPException(502, f"No se pudo conectar con el servicio: {err}")
+    try:
+        return lama.inpaint(img, m, status=lambda t: print("  " + t)), "lama"
+    except Exception as err:
+        print("  LaMa no disponible, se usa el borrado simple:", err)
+        return cv2.inpaint(img, m * 255, 5, cv2.INPAINT_TELEA), "simple"
+
+
+def _save_patch(pid, out, m, ox, oy):
+    import numpy as np
+    ys, xs = np.nonzero(m)
+    a0, a1, b0, b1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
+    name = f"e_{pid}_{uuid.uuid4().hex[:8]}.png"
+    cleaner.write_png(patches_dir() / name, out[b0:b1, a0:a1])
+    return {"x": ox + a0, "y": oy + b0, "w": a1 - a0, "h": b1 - b0, "url": f"{proj_url()}/patches/{name}"}
+
+
 @app.post("/api/pages/{pid}/erase")
 async def erase(pid: str, image: UploadFile = File(...), mask: UploadFile = File(...),
-                x: int = Form(...), y: int = Form(...)):
-    """Herramienta "Borrar IA": reconstruye con LaMa la zona pintada por el usuario."""
+                x: int = Form(...), y: int = Form(...), engine: str = Form("lama")):
+    """Herramienta "Borrar IA": reconstruye la zona pintada (LaMa, marca de color o una IA en la nube)."""
     import cv2
     import numpy as np
     from starlette.concurrency import run_in_threadpool
     get_page(pid)
+    if engine not in ERASE_ENGINES:
+        raise HTTPException(400, "Motor de borrado desconocido")
     img = cv2.imdecode(np.frombuffer(await image.read(), np.uint8), cv2.IMREAD_COLOR)
     m = cv2.imdecode(np.frombuffer(await mask.read(), np.uint8), cv2.IMREAD_GRAYSCALE)
     if img is None or m is None or img.shape[:2] != m.shape[:2]:
@@ -1742,20 +1783,76 @@ async def erase(pid: str, image: UploadFile = File(...), mask: UploadFile = File
     m = (m > 127).astype(np.uint8)
     if not m.any():
         raise HTTPException(400, "No hay nada marcado para borrar")
+    out, method = await run_in_threadpool(_erase_crop, img, m, engine)
+    _check_cancel()
+    return {**_save_patch(pid, out, m, x, y), "method": method}
+
+
+@app.post("/api/pages/{pid}/erase_repeat")
+async def erase_repeat(pid: str, mask: UploadFile = File(...), x: int = Form(...), y: int = Form(...),
+                       engine: str = Form("lama"), umbral: float = Form(0.6)):
+    """Busca en las otras páginas del capítulo la marca que se borró en esta (cerca del mismo lugar) y la borra
+    igual. La marca se toma de la imagen original de esta página, dentro de lo pintado."""
+    import cv2
+    import numpy as np
+    import zonas
+    from starlette.concurrency import run_in_threadpool
+    src_page = get_page(pid)
+    if engine not in ERASE_ENGINES:
+        raise HTTPException(400, "Motor de borrado desconocido")
+    mk = cv2.imdecode(np.frombuffer(await mask.read(), np.uint8), cv2.IMREAD_GRAYSCALE)
+    if mk is None:
+        raise HTTPException(400, "Máscara inválida")
+    mk = (mk > 127).astype(np.uint8)
+    if not mk.any():
+        raise HTTPException(400, "No hay nada marcado")
+    umbral = min(0.95, max(0.3, umbral))
 
     def work():
-        try:
-            return lama.inpaint(img, m, status=lambda t: print("  " + t)), "lama"
-        except Exception as err:
-            print("  LaMa no disponible, se usa el borrado simple:", err)
-            return cv2.inpaint(img, m * 255, 5, cv2.INPAINT_TELEA), "simple"
-    out, method = await run_in_threadpool(work)
-    ys, xs = np.nonzero(m)
-    a0, a1, b0, b1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
-    name = f"e_{pid}_{uuid.uuid4().hex[:8]}.png"
-    cleaner.write_png(patches_dir() / name, out[b0:b1, a0:a1])
-    return {"x": x + a0, "y": y + b0, "w": a1 - a0, "h": b1 - b0, "url": f"{proj_url()}/patches/{name}",
-            "method": method}
+        src = cv2.imread(str(page_path(src_page)), cv2.IMREAD_COLOR)
+        if src is None:
+            raise HTTPException(400, "No se pudo leer la imagen de esta página")
+        ys, xs = np.nonzero(mk)
+        a0, a1, b0, b1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
+        box = (x + a0, y + b0, a1 - a0, b1 - b0)
+        tm = mk[b0:b1, a0:a1]
+        hechas, sin = [], []
+        for q in load_index():
+            if q["id"] == pid:
+                continue
+            _check_cancel()
+            dst = cv2.imread(str(page_path(q)), cv2.IMREAD_COLOR)
+            if dst is None:
+                continue
+            hit = zonas.buscar(src, box, tm, dst)
+            if not hit or hit[2] < umbral:
+                sin.append(q["id"])
+                continue
+            hx, hy, score, sc = hit
+            m2 = tm if abs(sc - 1) <= 0.01 else cv2.resize(tm, (max(1, round(tm.shape[1] * sc)), max(1, round(tm.shape[0] * sc))),
+                                                        interpolation=cv2.INTER_NEAREST)
+            th, tw = m2.shape
+            pad = max(64, th, tw)
+            H, W = dst.shape[:2]
+            cx0, cy0 = max(0, hx - pad), max(0, hy - pad)
+            cx1, cy1 = min(W, hx + tw + pad), min(H, hy + th + pad)
+            crop = dst[cy0:cy1, cx0:cx1].copy()
+            m = np.zeros(crop.shape[:2], np.uint8)
+            ox, oy = hx - cx0, hy - cy0
+            m[oy:oy + th, ox:ox + tw] = m2[:crop.shape[0] - oy, :crop.shape[1] - ox]
+            if not m.any():
+                continue
+            try:
+                out, method = _erase_crop(crop, m, engine)
+            except HTTPException as err:
+                if err.status_code == 409:
+                    raise
+                sin.append(q["id"])
+                continue
+            hechas.append({"page": q["id"], "score": round(score, 3), "method": method,
+                           **_save_patch(q["id"], out, m, cx0, cy0)})
+        return {"done": hechas, "missing": sin}
+    return await run_in_threadpool(work)
 
 
 # ---------- proyectos ----------
@@ -1771,6 +1868,173 @@ def new_project(body: dict = Body(...)):
                          body.get("series"), chapter)
     set_current(pid)
     return {"id": pid}
+
+
+# ---------- abrir desde mis carpetas: la carpeta de trabajos del PC (también desde la tablet) ----------
+# En ⚙ Configuración se elige una carpeta del PC (p. ej. F:\ProgresoTraduccion), con una subcarpeta por serie y
+# dentro los capítulos (.cbz, .zip, imágenes o carpetas de imágenes). Se puede recorrer y abrir desde cualquier
+# dispositivo, pero nunca salir de esa carpeta, ni borrar o cambiar nada en ella: solo se lee.
+FOLDER_FILES = {".cbz", ".zip"} | IMG_EXT
+
+
+def _work_root():
+    r = str(load_config().get("work_root") or "").strip().strip('"')
+    if not r:
+        raise HTTPException(400, "Primero elige la carpeta de tus trabajos en ⚙ Configuración (desde el PC).")
+    root = Path(r).expanduser()
+    if not root.is_dir():
+        raise HTTPException(400, f"No encuentro la carpeta de trabajos «{r}». Revísala en ⚙ Configuración.")
+    return root.resolve()
+
+
+def _inside(root, rel):
+    """La ruta pedida, siempre dentro de la carpeta de trabajos (sin «..», sin rutas absolutas ni enlaces que salgan)."""
+    rel = str(rel or "").replace("\\", "/").strip("/")
+    if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or any(part == ".." for part in rel.split("/")):
+        raise HTTPException(400, "Ruta no válida")
+    t = (root / rel).resolve() if rel else root
+    if t != root and root not in t.parents:
+        raise HTTPException(400, "Ruta no válida")
+    return t
+
+
+def _folder_images(d):
+    try:
+        return sorted((f for f in d.iterdir() if f.is_file() and f.suffix.lower() in IMG_EXT), key=lambda f: natural_key(f.name))
+    except OSError:
+        return []
+
+
+def _chapter_from_name(stem):
+    """«Chapter 14» → ("14", ""), «Capítulo 8.5 - Título» → ("8.5", "Título"), «Extra» → ("", "Extra")."""
+    t = re.sub(r"[_]+", " ", stem).strip()
+    num_re = r"\.?\s*(\d+(?:[.,]\d+)?)"
+    m = re.search(r"(?:chapter|cap[ií]tulo|cap|ch|ep(?:isodio|isode)?|#)" + num_re, t, re.I) \
+        or re.search(r"(?<![\d.])(\d+(?:[.,]\d+)?)(?![\d])", re.sub(r"(?:vol(?:umen|ume)?|tomo)\.?\s*\d+", lambda x: " " * len(x.group(0)), t, flags=re.I)) \
+        or re.search(r"(?:vol(?:umen|ume)?|tomo)" + num_re, t, re.I)
+    if not m:
+        return "", t
+    num = m.group(1).replace(",", ".")
+    num = re.sub(r"^0+(?=\d)", "", num)
+    rest = (t[:m.start()] + " " + t[m.end():]).strip(" -–—:.")
+    rest = re.sub(r"^(chapter|cap[ií]tulo|cap|ch)\b\.?", "", rest, flags=re.I).strip(" -–—:.")
+    rest = re.sub(r"\b(?:vol(?:umen|ume)?|tomo)\.?\s*\d+\b", "", rest, flags=re.I).strip(" -–—:.")
+    return num, rest
+
+
+@app.get("/api/folders")
+def folders(path: str = ""):
+    root = _work_root()
+    d = _inside(root, path)
+    if not d.is_dir():
+        raise HTTPException(404, "No está esa carpeta")
+    rel = "" if d == root else d.relative_to(root).as_posix()
+    imported = {}
+    for p in list_projects():
+        if p.get("source"):
+            imported.setdefault(p["source"], []).append({"id": p["id"], "label": _chapter_label(p)})
+    out = []
+    try:
+        kids = sorted(d.iterdir(), key=lambda f: (not f.is_dir(), natural_key(f.name)))
+    except OSError as e:
+        raise HTTPException(400, f"No se pudo leer la carpeta: {e}")
+    for f in kids:
+        if f.name.startswith((".", "$", "~")) or f.name.lower() in ("thumbs.db", "desktop.ini"):
+            continue
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        r = f.relative_to(root).as_posix()
+        if f.is_dir():
+            n = len(_folder_images(f))
+            out.append({"name": f.name, "rel": r, "type": "dir", "images": n, "mtime": st.st_mtime,
+                        "imported": imported.get(r, [])})
+        elif f.suffix.lower() in FOLDER_FILES:
+            out.append({"name": f.name, "rel": r, "type": "file", "size": st.st_size, "mtime": st.st_mtime,
+                        "kind": "zip" if f.suffix.lower() in (".cbz", ".zip") else "img", "imported": imported.get(r, [])})
+    parts = rel.split("/") if rel else []
+    return {"root": root.name or str(root), "path": rel, "parent": "/".join(parts[:-1]) if parts else None,
+            "crumbs": [{"name": n, "path": "/".join(parts[:i + 1])} for i, n in enumerate(parts)], "entries": out}
+
+
+def _import_into(target_pid, src):
+    """Pasa las páginas de `src` (un .cbz/.zip, una imagen o una carpeta de imágenes) al capítulo `target_pid`."""
+    tok = _REQ_PROJECT.set(target_pid)
+    try:
+        new = []
+        if src.is_dir():
+            for f in _folder_images(src):
+                new.append(add_image_bytes(f.name, f.read_bytes()))
+        elif src.suffix.lower() in (".cbz", ".zip"):
+            with zipfile.ZipFile(src) as z:
+                names = sorted((n for n in z.namelist()
+                                if Path(n).suffix.lower() in IMG_EXT and not n.startswith("__MACOSX")), key=natural_key)
+                for n in names:
+                    new.append(add_image_bytes(n, z.read(n)))
+        elif src.suffix.lower() in IMG_EXT:
+            new.append(add_image_bytes(src.name, src.read_bytes()))
+        new.sort(key=lambda p: natural_key(p["name"]))
+        with LOCK:
+            save_index(load_index() + new)
+        return len(new)
+    finally:
+        _REQ_PROJECT.reset(tok)
+
+
+@app.post("/api/folders/import")
+def folders_import(body: dict = Body(...)):
+    """Abre archivos de la carpeta de trabajos: cada uno como capítulo nuevo (en la serie con el nombre de su carpeta)
+    o todos al capítulo abierto (mode = "current")."""
+    root = _work_root()
+    items = [str(x) for x in (body.get("items") or [])][:200]
+    if not items:
+        raise HTTPException(400, "No elegiste ningún archivo")
+    mode = body.get("mode") or "new"
+    srcs = []
+    for rel in items:
+        t = _inside(root, rel)
+        if not t.exists() or (t.is_file() and t.suffix.lower() not in FOLDER_FILES):
+            raise HTTPException(400, f"No se puede abrir «{rel}»")
+        srcs.append(t)
+    srcs.sort(key=lambda f: natural_key(f.name))
+    done = []
+    if mode == "current":
+        pid = current_project()
+        if not pid:
+            raise HTTPException(400, "No hay un capítulo abierto")
+        for t in srcs:
+            _check_cancel()
+            try:
+                n = _import_into(pid, t)
+            except (zipfile.BadZipFile, OSError) as e:
+                raise HTTPException(400, f"No se pudo abrir {t.name}: {e}")
+            done.append({"id": pid, "pages": n, "name": t.name})
+        return {"mode": "current", "done": done}
+    series = list_series()
+    for t in srcs:
+        _check_cancel()
+        rel = t.relative_to(root).as_posix()
+        top = rel.split("/")[0] if "/" in rel else ""
+        sid = None
+        if top:  # la carpeta de primer nivel es la serie: la misma de la biblioteca (por nombre) o una nueva
+            hit = next((x for x in series if str(x.get("name", "")).strip().lower() == top.strip().lower()), None)
+            if not hit:
+                import time
+                hit = {"id": "s" + uuid.uuid4().hex[:8], "name": top, "type": "serie", "glossary": "", "created": time.time()}
+                series.append(hit)
+                save_series(series)
+            sid = hit["id"]
+        num, name = _chapter_from_name(t.stem if t.is_file() else t.name)
+        if top and name.strip().lower() == top.strip().lower():  # «Serie Ch. 21»: el nombre de la serie no es el título
+            name = ""
+        pid = create_project(name, sid, num, source=rel)
+        try:
+            n = _import_into(pid, t)
+        except (zipfile.BadZipFile, OSError) as e:
+            raise HTTPException(400, f"No se pudo abrir {t.name}: {e}")
+        done.append({"id": pid, "pages": n, "name": t.name, "chapter": num, "series": sid})
+    return {"mode": "new", "done": done}
 
 
 # ---------- series (agrupan capítulos / proyectos) ----------

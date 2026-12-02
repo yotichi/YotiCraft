@@ -1,0 +1,14 @@
+{
+  "id": "suwayomi-bridge",
+  "name": "Biblioteca Suwayomi",
+  "version": "1.0.0",
+  "description": "Explora las fuentes de tu Suwayomi-Server, lee capítulos y descárgalos en CBZ ordenados por serie en la carpeta que elijas.",
+  "author": "YotiCraft",
+  "api": 1,
+  "enabled": true,
+  "main": "plugin.py",
+  "web": "plugin.js",
+  "style": "plugin.css",
+  "permissions": ["server", "ui"],
+  "order": 60
+}

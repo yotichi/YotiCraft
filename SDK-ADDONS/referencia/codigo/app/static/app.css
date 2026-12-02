@@ -785,3 +785,36 @@ body.ws-edit #props .sec.closed > .r, body.ws-edit #props .sec.closed > .btns { 
 .dock > .ws-split:hover::after, .dock > .ws-split.on::after { background: #5aa9e6; }
 body.ws-edit .dock > .ws-split::after { background: #3f7fb5aa; }
 @media (pointer: coarse) { .dock > .ws-split { height: 14px; margin: -7px 0; } .dock > .ws-split::after { top: 6px; } }
+
+/* abrir desde mis carpetas */
+.fld-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 8px; color: var(--muted); }
+.fld-crumbs button { padding: 2px 6px; }
+.fld-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line2); cursor: pointer; }
+.fld-row:last-child { border-bottom: none; }
+.fld-row:hover { background: #ffffff0a; }
+.fld-row.on { background: var(--sel2); }
+.fld-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fld-row.dir .nm { font-weight: 600; }
+.fld-row .ic { width: 18px; text-align: center; }
+.fld-row .ck { width: 13px; }
+.fld-row input[type=checkbox] { margin: 0; }
+.fld-row .fld-done { background: #2f6b3a66; color: #bfe8c6; }
+.fld-sel { font-size: 12px; color: var(--muted); margin: -4px 0 10px; min-height: 16px; }
+@media (pointer: coarse) { .fld-row { padding: 11px 10px; } .fld-row input[type=checkbox] { transform: scale(1.3); } }
+
+/* normalizar tamaño de texto */
+.nsz-dialog { width: min(560px, 96vw); }
+.nsz-opts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 10px; }
+.nsz-hist { display: flex; align-items: flex-end; gap: 2px; height: 70px; padding: 4px; border: 1px solid var(--line2); border-radius: 6px; background: #0000001a; }
+.nsz-hist .bar { flex: 1; min-width: 3px; background: #ffffff26; border-radius: 2px 2px 0 0; }
+.nsz-hist .bar.in { background: var(--accent, #e8590c); opacity: .75; }
+.nsz-hist .bar.tg { outline: 2px solid #fff; outline-offset: -1px; }
+.nsz-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin: 6px 0 10px; }
+.nsz-stats .on { color: inherit; }
+.nsz-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.nsz-row .l { min-width: 120px; }
+.nsz-row input[type=range] { flex: 1; }
+.nsz-row input[type=number] { width: 80px; }
+.nsz-v { min-width: 36px; color: var(--muted); }
+.nsz-over { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow: auto; margin-top: 6px; }
+.nsz-over .h { width: 100%; font-size: 12px; color: #f0b37e; }

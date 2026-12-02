@@ -1,0 +1,120 @@
+/* Biblioteca Suwayomi — usa los colores de la app (hereda) y grises translúcidos para que sirva en claro y oscuro */
+.sb-modal .dialog { width: min(1180px, 96vw); height: min(90vh, 980px); max-height: 92vh; }
+.sb-modal .addon-dialog-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.sb-modal .muted { opacity: .7; }
+.sb-modal .spacer { flex: 1; }
+.sb-modal .sb-err { color: #ff7a6b; }
+.sb-modal .sb-warn { color: #f0b04a; }
+
+.sb-tabs { display: flex; gap: 4px; align-items: center; border-bottom: 1px solid rgba(128,128,128,.3); padding-bottom: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.sb-tabs button { border-radius: 6px 6px 0 0; }
+.sb-tabs button.on { background: rgba(242,92,76,.85); color: #fff; }
+.sb-conn { margin-left: auto; font-size: 12px; }
+.sb-badge { display: inline-block; min-width: 16px; padding: 0 5px; border-radius: 8px; background: #f25c4c; color: #fff; font-size: 11px; }
+.sb-view { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; }
+
+.sb-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.sb-bar input:not([type=checkbox]) { min-width: 180px; }
+.sb-bar .sb-q, .sb-bar .sb-chf, .sb-bar .sb-ef { flex: 1; }
+.sb-loading { padding: 18px 4px; }
+.sb-error { padding: 10px; border: 1px solid rgba(255,122,107,.5); border-radius: 8px; margin: 8px 0; }
+.sb-error p { margin: 0 0 6px; color: #ff7a6b; white-space: pre-wrap; }
+
+.sb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; padding: 4px 0; }
+.sb-card { display: flex; flex-direction: column; gap: 6px; padding: 0; background: none; border: 0; text-align: left; cursor: pointer; color: inherit; }
+.sb-card:hover .sb-cover { outline: 2px solid #f25c4c; }
+.sb-cover { aspect-ratio: 2 / 3; width: 100%; border-radius: 6px; overflow: hidden; background: rgba(128,128,128,.18); }
+.sb-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sb-cover.big { width: 170px; flex: none; }
+.sb-title { font-size: 13px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sb-more { text-align: center; padding: 10px; }
+
+.sb-head { display: flex; gap: 16px; margin: 6px 0 10px; }
+.sb-info { flex: 1; min-width: 0; }
+.sb-info h3 { margin: 0 0 4px; }
+.sb-genres span { display: inline-block; font-size: 11px; padding: 1px 7px; margin: 0 4px 4px 0; border-radius: 10px; background: rgba(128,128,128,.22); }
+.sb-desc { font-size: 13px; max-height: 7.5em; overflow: auto; white-space: pre-wrap; }
+.sb-folder { margin-top: 8px; padding: 8px; border-radius: 8px; background: rgba(128,128,128,.12); }
+.sb-path { margin-bottom: 6px; word-break: break-all; }
+
+.sb-chbar { position: sticky; top: 0; z-index: 1; background: inherit; padding: 4px 0; border-bottom: 1px solid rgba(128,128,128,.25); }
+.sb-ch, .sb-ext { display: flex; gap: 10px; align-items: center; padding: 6px 4px; border-bottom: 1px solid rgba(128,128,128,.18); }
+.sb-ch.local .sb-chname { opacity: .75; }
+.sb-chmain { flex: 1; min-width: 0; }
+.sb-chname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-chmeta { font-size: 12px; }
+.sb-state { font-size: 12px; color: #4cc38a; white-space: nowrap; }
+.sb-ext img, .sb-noicon { width: 32px; height: 32px; border-radius: 6px; flex: none; background: rgba(128,128,128,.18); }
+
+.sb-dirs { max-height: 40vh; overflow: auto; border-top: 1px solid rgba(128,128,128,.25); margin-top: 6px; padding-top: 6px; }
+.sb-dirhead { margin-bottom: 6px; word-break: break-all; }
+.sb-dirlist { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.sb-dirlist button { text-align: left; }
+.sb-newdir { margin: 4px 0 8px; }
+
+.sb-job { padding: 10px 4px; border-bottom: 1px solid rgba(128,128,128,.2); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.sb-prog { width: 100%; height: 6px; border-radius: 3px; background: rgba(128,128,128,.25); overflow: hidden; }
+.sb-prog i { display: block; height: 100%; background: #f25c4c; transition: width .4s; }
+
+.sb-form { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+.sb-form label { display: flex; flex-direction: column; gap: 3px; }
+.sb-form label.row { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; text-align: left; }
+.sb-form label.row input { width: auto; margin: 0; flex: none; }
+
+/* visor */
+.sb-reader { color-scheme: dark; position: fixed; inset: 0; z-index: 10050; background: #0c0c0d; color: #e4e4e6; display: flex; flex-direction: column; outline: none; }
+.sb-rbar { display: flex; gap: 6px; align-items: center; padding: 6px 10px; background: #1b1b1c; flex-wrap: wrap; }
+.sb-rtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50vw; }
+.sb-rbody { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: center; }
+.sb-rbody.vertical img { width: min(100%, 900px); height: auto; max-width: none; display: block; flex: none; }
+.sb-rbody.paged { justify-content: center; overflow: hidden; }
+.sb-rbody.paged img { flex: none; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 48px); object-fit: contain; cursor: pointer; user-select: none; }
+.sb-rpage { position: absolute; right: 12px; bottom: 8px; font-size: 12px; background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 10px; }
+.sb-reader .spacer { flex: 1; }
+.sb-reader .muted { opacity: .7; }
+
+/* biblioteca */
+.sb-cats { gap: 6px; }
+.sb-chip { border-radius: 14px; padding: 3px 12px; }
+.sb-chip.on, .sb-lib.on { background: rgba(242,92,76,.85); color: #fff; }
+.sb-cover { position: relative; }
+.sb-unread { position: absolute; top: 6px; left: 6px; background: #f25c4c; color: #fff; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 8px; }
+.sb-inlib { position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,.6); color: #ffd25a; font-size: 12px; padding: 0 5px; border-radius: 8px; }
+.sb-sub { font-size: 11px; margin-top: -4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-row { display: inline-flex; align-items: center; gap: 6px; }
+
+/* búsqueda global */
+.sb-gsum { margin: 2px 0 8px; font-size: 13px; }
+.sb-gsrc { margin-bottom: 14px; }
+.sb-ghead { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-radius: 6px; background: rgba(128,128,128,.14); }
+.sb-grow { display: grid; grid-auto-flow: column; grid-auto-columns: 130px; gap: 10px; overflow-x: auto; padding: 8px 2px; }
+.sb-grow:empty { display: none; }
+
+/* idiomas y fuentes */
+.sb-modal-small .dialog { width: min(520px, 94vw); max-height: 86vh; }
+.sb-langlist { }
+.sb-lang { border-bottom: 1px solid rgba(128,128,128,.2); padding: 4px 0; }
+.sb-langhead { display: flex; align-items: center; justify-content: space-between; padding: 6px 4px; cursor: pointer; }
+.sb-srcrow { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 18px; cursor: pointer; }
+.sb-srcrow span { flex: 1; }
+.sb-srcrow.off { opacity: .45; }
+.sb-srcrow img, .sb-srcrow .sb-noicon { width: 26px; height: 26px; border-radius: 6px; flex: none; background: rgba(128,128,128,.18); }
+.sb-switch { appearance: none; -webkit-appearance: none; width: 34px; height: 18px; border-radius: 9px; background: rgba(128,128,128,.45); position: relative; cursor: pointer; flex: none; margin: 0; }
+.sb-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #ddd; transition: left .15s; }
+.sb-switch:checked { background: #f25c4c; }
+.sb-switch:checked::after { left: 18px; background: #fff; }
+
+/* ---- arreglos sobre los estilos de la app ----
+   app.css tiene «.dialog label > input { display:block; width:100% }» y «.dialog label { display:block }»:
+   eso estiraba casillas e interruptores y los dejaba en otra línea. */
+.sb-ui, .sb-modal { color-scheme: dark; }               /* barras de desplazamiento oscuras */
+.sb-ui .addon-dialog-body { overflow-x: hidden; }
+.sb-ui .dialog label > input[type=checkbox] { display: inline-block; width: auto; height: auto; margin: 0; padding: 0; flex: none; }
+.sb-ui .dialog label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; cursor: pointer; }
+.sb-ui .dialog .sb-bar label:has(> input[type=checkbox]), .sb-ui .dialog label.sb-chk { display: inline-flex; margin: 0; }
+.sb-ui .dialog label.sb-langhead { justify-content: space-between; margin: 0; padding: 8px 4px; }
+.sb-ui .dialog label.sb-srcrow { margin: 0; }
+.sb-ui .dialog label > input.sb-switch { width: 34px; height: 18px; }
+.sb-ui .dialog .sb-form label:not(:has(> input[type=checkbox])) { display: flex; flex-direction: column; gap: 3px; margin-bottom: 0; }
+.sb-ui .dialog .sb-form label > input:not([type=checkbox]), .sb-ui .dialog .sb-form label > select { width: 100%; }
+.sb-ui .dialog .sb-form input[type=number] { width: 90px; }

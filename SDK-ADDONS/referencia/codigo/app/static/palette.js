@@ -491,12 +491,16 @@ function closePalette() {
   PAL.open = false;
 }
 
-// clic derecho en el lienzo (mouse o botón del lápiz; con el dedo no, para no abrirla al mantener apretado)
-let palLastType = "mouse";
-vp.addEventListener("pointerdown", (e) => { palLastType = e.pointerType; }, true);
+// clic derecho en el lienzo: con el mouse, o con el botón lateral del lápiz. Mantener apretado el dedo o la punta
+// del lápiz NO cuenta (el navegador lo convierte en «clic derecho» y cortaría el trazo que estás haciendo).
+let palLastType = "mouse", palBarrel = false;
+const palRight = (e) => e.button === 2 || (e.buttons & 2) === 2;  // botón lateral (el 5 es la goma)
+vp.addEventListener("pointerdown", (e) => { palLastType = e.pointerType; palBarrel = palRight(e); }, true);
+vp.addEventListener("pointermove", (e) => { if (e.pointerType === "pen" && palRight(e)) palBarrel = true; }, true);
 vp.addEventListener("contextmenu", (e) => {
   e.preventDefault();
-  if (palLastType === "touch" || prefs.palette === false || !curPage()) return;
+  if (palLastType === "touch" || (palLastType === "pen" && !palBarrel)) return;  // pulsación larga: se ignora
+  if (prefs.palette === false || !curPage()) return;
   if (PAL.open) { closePalette(); return; }
   if (drag) cancelDrag();
   openPalette(e.clientX, e.clientY);

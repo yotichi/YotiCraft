@@ -357,6 +357,68 @@ def desconectar() -> bool:
 
 # ---------------------------------------------------------------- pedirle algo a ChatGPT
 
+def editar_imagen(modelo: str, prompt: str, img_b64: str, mask_b64: str, timeout=None) -> str:
+    """Le pide a tu plan que edite una imagen (herramienta de imágenes de la API Responses). Lo transparente de
+    la máscara PNG es lo que se repinta. Devuelve la imagen nueva en base64. Si el plan no permite editar
+    imágenes desde apps, lo dice con un error claro (no se reintenta)."""
+    if not modelo:
+        lista = modelos()
+        if not lista:
+            raise ErrorChatGPT("Tu cuenta de ChatGPT no tiene modelos disponibles para apps.")
+        modelo = lista[0]["slug"]
+    cuerpo = {"model": modelo, "store": False, "stream": True,
+              "input": [{"role": "user", "content": [
+                  {"type": "input_text", "text": prompt},
+                  {"type": "input_image", "image_url": f"data:image/png;base64,{img_b64}"}]}],
+              "tools": [{"type": "image_generation", "action": "edit",
+                         "input_image_mask": {"image_url": f"data:image/png;base64,{mask_b64}"}}],
+              "tool_choice": {"type": "image_generation"}}
+    cab = {"Content-Type": "application/json", "Authorization": f"Bearer {token()}", "Accept": "text/event-stream"}
+    no_puede = ("Tu plan de ChatGPT no permite editar imágenes desde apps. Usa LaMa, o una API key de OpenAI o "
+                "Gemini (⚙ Configuración) en el motor de «Borrar IA».")
+    with httpx.Client(timeout=timeout or httpx.Timeout(600.0, connect=20.0)) as cli:
+        with cli.stream("POST", API + "/responses", headers=cab, json=cuerpo) as r:
+            if r.status_code != 200:
+                t = r.read().decode("utf-8", "replace")
+                try:
+                    d = json.loads(t)
+                except ValueError:
+                    d = {"detail": t[:300]}
+                err = d.get("error") if isinstance(d.get("error"), dict) else {}
+                codigo = err.get("code", "")
+                if codigo == "subscription_sharing_usage_limit_exceeded":
+                    raise LimiteDeUso("Llegaste al límite de uso de tu plan de ChatGPT: vuelve a intentarlo más tarde "
+                                      "(revisa chatgpt.com/settings/usage).")
+                if codigo in ("subscription_sharing_unsupported_capability", "subscription_sharing_user_not_eligible"):
+                    raise ErrorChatGPT(no_puede)
+                msg = err.get("message") or d.get("detail") or t[:200]
+                if r.status_code in (429, 500, 502, 503, 504):
+                    raise Saturado(f"ChatGPT respondió con error {r.status_code}: {msg}")
+                raise ErrorChatGPT(f"ChatGPT respondió con error {r.status_code}: {msg}")
+            for linea in r.iter_lines():
+                linea = linea.strip()
+                if not linea.startswith("data:"):
+                    continue
+                try:
+                    ev = json.loads(linea[5:].strip())
+                except ValueError:
+                    continue
+                tipo = ev.get("type", "")
+                item = ev.get("item") or {}
+                if tipo == "response.output_item.done" and item.get("type") == "image_generation_call" and item.get("result"):
+                    return item["result"]
+                if tipo in ("response.failed", "error"):
+                    err = (ev.get("response") or {}).get("error") or ev.get("error") or {}
+                    code = err.get("code") if isinstance(err, dict) else str(err)
+                    if code == "subscription_sharing_usage_limit_exceeded":
+                        raise LimiteDeUso("Llegaste al límite de uso de tu plan de ChatGPT: vuelve a intentarlo más tarde.")
+                    if code == "subscription_sharing_unsupported_capability":
+                        raise ErrorChatGPT(no_puede)
+                    msg = err.get("message") if isinstance(err, dict) else ""
+                    raise ErrorChatGPT(f"ChatGPT no pudo editar la imagen ({code}){': ' + msg if msg else ''}")
+    raise ErrorChatGPT("ChatGPT respondió sin imagen (puede que haya rechazado el pedido). Prueba con LaMa u otro motor.")
+
+
 def responder(modelo: str, prompt: str, image=None, json_mode=True, timeout=None) -> str:
     """Una respuesta de texto (o JSON) del modelo. image = (b64, mime) o None."""
     if not modelo:

@@ -153,7 +153,7 @@ const TOOLS = [
   "-",
   { id: "brush", key: "b", name: "Pincel", tip: "Pintar en la capa de pintura activa (B otra vez: elegir pincel; importa pinceles de Krita)" },
   { id: "restore", key: "r", name: "Restaurar", tip: "Pinta para devolver la imagen original" },
-  { id: "magic", key: "e", name: "Borrar IA", tip: "Pinta lo que quieras borrar y la IA (LaMa) reconstruye el dibujo" },
+  { id: "magic", key: "e", name: "Borrar IA", tip: "Pinta lo que quieras borrar y la IA reconstruye el dibujo (LaMa en tu PC, o el motor que elijas)" },
   { id: "select", key: "s", name: "Seleccionar", tip: "Marcar una zona (rectángulo, elipse, lazo, puntos o varita) para copiarla, cortarla, borrarla o transformarla; sirve también sobre el fondo (Ctrl+R: rectángulo)" },
   { id: "eyedrop", key: "i", name: "Cuentagotas", tip: "Toma un color de la imagen (Alt: color de fondo)" },
   { id: "transform", action: true, name: "Transformar", tip: "Mover, escalar y girar la capa de pintura elegida (Ctrl+T)" },
@@ -934,8 +934,14 @@ function buildToolOptions() {
       <button id="optErase" class="opt-erase ${S.eraseMode ? "on" : ""}" title="Modo borrador: el pincel borra en vez de pintar${krKeys() ? " (E)" : ""}">Borrador</button>
       ${symCtlHtml()}
       <span class="hint">${(cb.erase !== !!S.eraseMode) ? "Ahora borra la pintura de la capa · " : ""}Mayús+arrastrar: tamaño · Mayús+clic: línea recta · Mayús mientras pintas: horizontal/vertical · Ctrl+clic: color · / pincel anterior${krKeys() ? " · V: línea" : ""}</span>`;
-  } else if (S.tool === "restore" || S.tool === "magic") {
-    o.innerHTML = sizeCtl(false) + (S.tool === "restore" ? symCtlHtml() : "") + `<span class="hint">${S.tool === "magic" ? "Pinta encima de lo que quieras borrar; al soltar, la IA lo rellena" : "Devuelve la imagen original donde pintes"}</span>`;
+  } else if (S.tool === "magic") {
+    const eng = prefs.magicEng || "lama", lm = S.lastMagic && S.lastMagic.project === S.project && S.lastMagic;
+    o.innerHTML = sizeCtl(false) + `<label title="Con qué se reconstruye lo que pintas">Motor <select id="optMagicEng">
+      ${Object.entries(MAGIC_ENG).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join("")}</select></label>
+      <button id="optMagicRep" ${lm ? "" : "disabled"} title="${lm ? "Busca la misma marca cerca del mismo lugar en las otras páginas del capítulo y la borra igual" : "Primero borra una marca en esta página"}">Repetir en todas las páginas</button>
+      <span class="hint">${MAGIC_ENG[eng].hint}</span>`;
+  } else if (S.tool === "restore") {
+    o.innerHTML = sizeCtl(false) + symCtlHtml() + `<span class="hint">Devuelve la imagen original donde pintes</span>`;
   } else if (S.tool === "text") {
     o.innerHTML = `<label>Fuente <select id="optFont">${fontOptions(prefs.textFont)}</select></label>
       <label>Color <input type="color" id="optFg" value="${prefs.fg}"></label><span class="hint">Arrastra para crear el cuadro · clic en un texto para editarlo</span>`;
@@ -997,6 +1003,10 @@ function buildToolOptions() {
   const ff = $("#optFont");
   if (ff) { ff.onchange = () => { prefs.textFont = ff.value; savePrefs(); }; fontPicker(ff); }
   if ($("#optFit")) $("#optFit").onclick = () => fitView();
+  const me = $("#optMagicEng");
+  if (me) { me.value = prefs.magicEng || "lama"; me.onchange = () => { prefs.magicEng = me.value; savePrefs(); buildToolOptions(); }; }
+  const mr = $("#optMagicRep");
+  if (mr) mr.onclick = () => magicRepeat();
   const rd = $("#optReader");
   if (rd) { rd.value = prefs.reader || "ai"; rd.onchange = () => { prefs.reader = rd.value; savePrefs(); }; }
   const rt = $("#optReadTr");
@@ -3499,6 +3509,8 @@ function pageProps(box, p) {
     <button class="big" id="ppDet">Detectar textos (sin traducir)</button>
     <div class="btns"><button id="ppOrig" title="Atajo: C">${S.showOrig ? "Ver traducción" : "Ver original"}</button><button id="ppExp">Exportar PNG</button>
     <button id="ppText">+ Texto</button><button id="ppBox">+ Caja</button></div></div>
+    <div class="sec"><div class="sec-h">Tamaño de texto</div>
+    <button class="big" id="ppNorm" title="Pone todos los textos en un mismo tamaño (la media sin los extremos), para después ajustar a mano">Normalizar tamaño de texto…</button></div>
     <div class="sec"><div class="sec-h">Quitar lo que no es diálogo</div>
     <button class="big" id="ppClean">Números, créditos y repetidos de esta página</button>
     <button class="big" id="ppCleanAll">Números, créditos, fichas y marcas repetidas</button>
@@ -3515,6 +3527,7 @@ function pageProps(box, p) {
   $("#ppBox").onclick = () => addBubble("box");
   $("#ppClean").onclick = () => cleanDetectedPage();
   $("#ppCleanAll").onclick = () => cleanDetectedAll();
+  $("#ppNorm").onclick = () => openNormSize("page");
 }
 
 async function cleanDetectedPage() {
@@ -4448,7 +4461,63 @@ async function translateBatches(list, per, detect = false) {
   return ok;
 }
 
-// "Borrar IA": se manda a LaMa la imagen actual (sin textos) alrededor de lo pintado y la máscara
+// motores de «Borrar IA»: LaMa en tu PC, quitar una marca de color (sin IA) o una IA en la nube
+const MAGIC_ENG = {
+  lama: { name: "LaMa (local)", busy: "Borrando con IA… (la primera vez descarga el modelo, 208 MB)",
+    hint: "Pinta encima de lo que quieras borrar; al soltar, la IA lo rellena" },
+  color: { name: "Quitar marca de color (sin IA)", busy: "Quitando el color de la marca…",
+    hint: "Para marcas de color semitransparentes sobre páginas en blanco y negro: recupera el dibujo que hay debajo" },
+  chatgpt: { name: "ChatGPT (tu plan)", busy: "Borrando con ChatGPT… (puede tardar un minuto)",
+    hint: "Para zonas difíciles (tramas, fondos con detalle): usa tu plan de ChatGPT. Solo se pega lo que pintaste" },
+  openai: { name: "OpenAI (API key)", busy: "Borrando con OpenAI… (puede tardar un minuto)",
+    hint: "Para zonas difíciles: usa tu API key de OpenAI (se cobra por imagen). Solo se pega lo que pintaste" },
+  gemini: { name: "Gemini (API key)", busy: "Borrando con Gemini… (puede tardar un minuto)",
+    hint: "Para zonas difíciles: usa tu API key de Gemini. Solo se pega lo que pintaste" },
+};
+// «Repetir en todas las páginas»: la última marca borrada se busca y se borra en las otras páginas del capítulo
+async function magicRepeat() {
+  const lm = S.lastMagic;
+  if (!lm || lm.project !== S.project) { toast("Primero borra una marca en esta página", true); return; }
+  if (S.busy || JOB.depth > 0) { toast("Espera a que termine el proceso en curso.", true); return; }
+  const n = S.pages.length - 1;
+  if (n < 1) { toast("El capítulo tiene una sola página.", true); return; }
+  const cloud = !["lama", "color"].includes(lm.eng);
+  if (!confirm(`Buscar la misma marca en las otras ${n} páginas y borrarla con ${MAGIC_ENG[lm.eng].name}?` +
+    (cloud ? `\n\nOjo: puede hacer hasta ${n} consultas a la IA (una por página donde la encuentre).` : "") +
+    "\n\nCada página se puede deshacer con Ctrl+Z.")) return;
+  const fd = new FormData();
+  fd.append("mask", lm.mask, "mask.png"); fd.append("x", lm.x); fd.append("y", lm.y); fd.append("engine", lm.eng);
+  status(`Buscando la marca en ${n} páginas…`, true);
+  jobStart("el borrado en todas las páginas");
+  let res;
+  try {
+    res = await api(`/api/pages/${lm.page}/erase_repeat`, { method: "POST", job: true, body: fd });
+  } catch (e) {
+    jobEnd();
+    if (isCancel(e)) status("Cancelado", false, 3000); else { toast("No se pudo: " + e.message, true); status(""); }
+    return;
+  }
+  jobEnd();
+  let ok = 0;
+  for (const r of res.done) {
+    const q = S.pages.find((x) => x.id === r.page);
+    if (!q) continue;
+    try {
+      await preload(q);
+      await loadImg(r.url);
+      hist(q);  // el estado de antes queda como paso del historial (para deshacerlo con Ctrl+Z en esa página)
+      q.state.strokes.push({ type: "patch", x: r.x, y: r.y, w: r.w, h: r.h, url: r.url, layer: activePaint(q).id });
+      rsBakePending(q);
+      commit(q, "Borrar marca (todas las páginas)");
+      ok++;
+    } catch (e) { console.warn("No se pudo aplicar en", q.name, e); }
+  }
+  render2(); buildLayers(); buildPageList();
+  status("");
+  toast(ok ? `Marca borrada en ${ok} página(s)` + (res.missing.length ? `; en ${res.missing.length} no se encontró.` : ".")
+    : "No se encontró la misma marca en las otras páginas.", !ok, 6000);
+}
+// "Borrar IA": se manda la imagen actual (sin textos) alrededor de lo pintado y la máscara (a LaMa, o al motor elegido)
 async function magicErase(p, s) {
   const r = s.size / 2 + 2;
   const xs = s.pts.map((q) => q[0]), ys = s.pts.map((q) => q[1]);
@@ -4474,7 +4543,9 @@ async function magicErase(p, s) {
   fd.append("image", await canvasBlob(crop), "img.png");
   fd.append("mask", await canvasBlob(mk), "mask.png");
   fd.append("x", cx0); fd.append("y", cy0);
-  status("Borrando con IA… (la primera vez descarga el modelo, 208 MB)", true);
+  const eng = s.eng || prefs.magicEng || "lama";
+  fd.append("engine", eng);
+  status(MAGIC_ENG[eng].busy, true);
   jobStart("el borrado con IA");
   try {
     const res = await api(`/api/pages/${p.id}/erase`, { method: "POST", job: true, body: fd });
@@ -4483,12 +4554,25 @@ async function magicErase(p, s) {
     const i = p.state.strokes.indexOf(s);
     if (i >= 0) p.state.strokes[i] = patch; else p.state.strokes.push(patch);
     rsBakePending(p);  // en una capa de píxeles el borrado queda en sus píxeles
-    if (res.method !== "lama") toast("LaMa no está disponible: se usó el borrado simple.", true);
+    if (res.method === "simple") toast("LaMa no está disponible: se usó el borrado simple.", true);
     status("Borrado listo", false, 2000);
     commit(p, "Borrar IA");
+    // para «Repetir en todas las páginas»: lo que se pintó, dónde y con qué
+    S.lastMagic = { project: S.project, page: p.id, x: cx0, y: cy0, mask: await canvasBlob(mk), eng };
+    if (S.tool === "magic") buildToolOptions();
   } catch (e) {
     p.state.strokes = p.state.strokes.filter((q) => q !== s);
-    if (isCancel(e)) status("Cancelado", false, 3000); else { toast("No se pudo borrar: " + e.message, true); status(""); }
+    if (isCancel(e)) status("Cancelado", false, 3000);
+    else if (eng !== "lama" && eng !== "color" && !s._retry) {
+      status("");
+      // la nube falló (sin permiso, sin key, rechazo…): ofrecer la misma zona con LaMa
+      if (confirm(`No se pudo borrar con ${MAGIC_ENG[eng].name}: ${e.message}\n\n¿Borrar esta zona con LaMa (local)?`)) {
+        jobEnd();
+        const s2 = { ...s, eng: "lama", _retry: true };
+        p.state.strokes.push(s2);
+        return magicErase(p, s2);
+      }
+    } else { toast("No se pudo borrar: " + e.message, true); status(""); }
   }
   jobEnd();
   render2(); buildLayers();
@@ -4779,6 +4863,90 @@ $("#serDelete").onclick = async () => {
 
 // biblioteca
 S.libOpen = new Set();
+// ---------- abrir desde mis carpetas: la carpeta de trabajos del PC (series → capítulos), también desde la tablet ----------
+const FLD = { path: "", sel: new Set(), entries: [] };
+async function openFolders(path) {
+  if (path === undefined) { FLD.sel.clear(); path = FLD.path; }
+  let r;
+  try { r = await api("/api/folders?path=" + encodeURIComponent(path || "")); }
+  catch (e) {
+    if (path) return openFolders("");  // la carpeta guardada ya no existe: desde el principio
+    $("#fldDlg").hidden = true;
+    if (!S.remote && confirm(e.message + "\n\n¿Abrir ⚙ Configuración para elegirla?")) { openSettings(); setTimeout(() => $("#cfgWorkRoot").focus(), 50); }
+    else if (S.remote) toast(e.message, true, 7000);
+    return;
+  }
+  FLD.path = r.path; FLD.entries = r.entries;
+  const cr = $("#fldCrumbs");
+  cr.innerHTML = "";
+  const crumb = (txt, p) => { const b = document.createElement("button"); b.className = "ghost small"; b.textContent = txt; b.onclick = () => openFolders(p); cr.appendChild(b); };
+  crumb("📁 " + r.root, "");
+  for (const c of r.crumbs) { cr.appendChild(document.createTextNode(" › ")); crumb(c.name, c.path); }
+  const list = $("#fldList");
+  list.innerHTML = "";
+  if (r.parent !== null) {
+    const up = document.createElement("div"); up.className = "fld-row dir"; up.innerHTML = `<span class="ic">↩</span><span class="nm">..</span>`;
+    up.onclick = () => openFolders(r.parent); list.appendChild(up);
+  }
+  if (!r.entries.length) list.insertAdjacentHTML("beforeend", `<p class="info" style="padding:10px">Esta carpeta no tiene capítulos (.cbz, .zip, imágenes) ni subcarpetas.</p>`);
+  const fmtSz = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  const fmtDt = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: "2-digit", month: "2-digit", year: "numeric" });
+  for (const e of r.entries) {
+    const row = document.createElement("div");
+    const pick = e.type === "file" || e.images > 0;  // se puede abrir como capítulo
+    row.className = "fld-row " + e.type + (FLD.sel.has(e.rel) ? " on" : "");
+    const done = e.imported.length ? `<span class="lib-tag fld-done" title="Ya está en la biblioteca: ${esc(e.imported.map((x) => x.label).join(", "))}">✓ ${esc(e.imported[0].label)}</span>` : "";
+    row.innerHTML = `${pick ? `<input type="checkbox" ${FLD.sel.has(e.rel) ? "checked" : ""}>` : `<span class="ck"></span>`}
+      <span class="ic">${e.type === "dir" ? "📁" : e.kind === "zip" ? "🗜" : "🖼"}</span>
+      <span class="nm" translate="no">${esc(e.name)}</span>${done}
+      <span class="lib-n">${e.type === "dir" ? (e.images ? `${e.images} imágenes` : "") : fmtSz(e.size)}</span>
+      <span class="lib-n">${fmtDt(e.mtime)}</span>`;
+    const cb = row.querySelector("input");
+    const toggle = () => { if (FLD.sel.has(e.rel)) FLD.sel.delete(e.rel); else FLD.sel.add(e.rel); cb.checked = FLD.sel.has(e.rel); row.classList.toggle("on", cb.checked); fldButtons(); };
+    if (cb) cb.onclick = (ev) => { ev.stopPropagation(); toggle(); };
+    row.onclick = () => (e.type === "dir" ? openFolders(e.rel) : toggle());
+    list.appendChild(row);
+  }
+  fldButtons();
+  $("#fldDlg").hidden = false;
+}
+function fldButtons() {
+  const n = FLD.sel.size;
+  $("#fldSel").textContent = n ? `${n} elegido(s): ${[...FLD.sel].map((x) => x.split("/").pop()).slice(0, 4).join(", ")}${n > 4 ? "…" : ""}` : "Marca uno o varios capítulos (puedes entrar a otras carpetas sin perder lo marcado).";
+  $("#fldNew").disabled = !n;
+  $("#fldCurrent").disabled = !n || !S.project;
+}
+async function fldImport(mode) {
+  const items = [...FLD.sel];
+  if (!items.length) return;
+  $("#fldDlg").hidden = true;
+  status(`Abriendo ${items.length} archivo(s) desde tus carpetas…`, true);
+  jobStart("la importación");
+  let r;
+  try { r = await api("/api/folders/import", { method: "POST", job: true, json: { items, mode } }); }
+  catch (e) {
+    jobEnd();
+    if (isCancel(e)) status("Cancelado", false, 3000); else { toast("No se pudo abrir: " + e.message, true, 7000); status(""); }
+    return;
+  }
+  jobEnd();
+  FLD.sel.clear();
+  status("");
+  const pages = r.done.reduce((a, x) => a + x.pages, 0);
+  if (mode === "current") {
+    await reloadPages();
+    toast(`${pages} página(s) añadidas al capítulo`);
+  } else {
+    await loadProjects();
+    if (r.done.length) await openProject(r.done[0].id);
+    toast(r.done.length === 1 ? `Capítulo creado con ${pages} página(s)` : `${r.done.length} capítulos creados (${pages} páginas). Se abrió el primero; los demás están en la Biblioteca.`, false, 6000);
+  }
+}
+$("#fldClose").onclick = () => ($("#fldDlg").hidden = true);
+$("#fldNew").onclick = () => fldImport("new");
+$("#fldCurrent").onclick = () => fldImport("current");
+$("#emptyFolders").onclick = () => openFolders();
+
 function openLibrary() {
   const q = S.projects.find((x) => x.id === S.project);
   if (q && q.series) S.libOpen.add(q.series);
@@ -4960,6 +5128,9 @@ function openSettings() {
   pvlRefresh();
   $("#cfgEngine").value = S.cfgDraft.engine;
   $("#cfgExtra").value = S.cfgDraft.extra || "";
+  $("#cfgWorkRoot").value = S.cfgDraft.work_root || "";
+  $("#cfgWorkRoot").disabled = S.remote;  // es una carpeta del PC: se elige desde el PC
+  $("#cfgWorkRoot").title = S.remote ? "Se elige desde el PC" : "";
   $("#cfgStatus").textContent = "";
   fillEngineFields();
   $("#settings").hidden = false;
@@ -5003,7 +5174,7 @@ $("#cfgSave").onclick = async () => {
     batch_pages: clamp(parseInt($("#cfgBatch").value, 10) || 4, 1, 10), refine: $("#cfgRefine").checked,
     ocr_engine: $("#cfgOcrEng").value, skip_numbers: $("#cfgSkipNumbers").checked,
     skip_credits: $("#cfgSkipCredits").checked, skip_profiles: $("#cfgSkipProfiles").checked,
-    skip_repeated: $("#cfgSkipRepeated").checked });
+    skip_repeated: $("#cfgSkipRepeated").checked, work_root: $("#cfgWorkRoot").value.trim().replace(/^"|"$/g, "") });
   try {
     await api("/api/config", { method: "POST", json: S.cfgDraft });
     S.cfg = S.cfgDraft; $("#settings").hidden = true;
@@ -6132,6 +6303,146 @@ function txtCheck() {
   el.textContent = parts.join(" ");
   el.className = "txt-check " + (bad ? "bad" : pl.changes.length ? "ok" : "");
 }
+// ---------- normalizar tamaño de texto ----------
+// Calcula la media recortada (sin el % más chico ni el % más grande) de los tamaños de letra y pone todos los
+// textos en ese tamaño (o el que escribas), exacto aunque alguno se salga de su globo: esos se listan para
+// ajustarlos a mano. Entre páginas de distinta resolución se iguala el tamaño a la vista (relativo al ancho
+// de la página): el número que ves es para una página tan ancha como la que tienes abierta.
+// b.normSz recuerda el tamaño que puso la última normalización: si después lo cambias a mano, se respeta.
+const NSZ = { ctx: null, items: [], refW: 850, mean: 0, edited: false };
+function nszCtx() { return NSZ.ctx || (NSZ.ctx = mkCanvas(8, 8).getContext("2d")); }
+// el tamaño en que entra el texto en su caja (tamaño automático), sin tocar cómo está ahora
+function nszFit(p, b) {
+  if (!b.size && b._auto) return b._auto;
+  const sz = b.size;
+  b.size = null;
+  try { const L = layoutText(nszCtx(), b); return L ? L.size : 0; } catch (_) { return 0; } finally { b.size = sz; }
+}
+function nszCurrent(p, b) {
+  if (b.size) return b.size;
+  if (b._auto) return b._auto;
+  return nszFit(p, b);
+}
+const nszEligible = (b, sfx) => (b.text || "").trim() && b.show !== false && b.mode !== "box" && (sfx || b.kind !== "sfx");
+function nszCollect() {
+  const all = document.querySelector('input[name="nszScope"]:checked').value === "all";
+  const sfx = $("#nszSfx").checked, keep = $("#nszKeep").checked;
+  const pages = all ? S.pages.filter((p) => !p.skip || p === curPage()) : [curPage()];
+  const items = [];
+  for (const p of pages) {
+    if (!p || !p.state) continue;
+    tagPageWidth(p);
+    for (const b of p.state.bubbles) {
+      if (!nszEligible(b, sfx)) continue;
+      const cur = nszCurrent(p, b);
+      if (!cur) continue;
+      const manual = keep && b.normSz != null && b.size !== b.normSz;  // lo cambiaste a mano después de normalizar
+      items.push({ p, b, cur, v: (cur * NSZ.refW) / p.w, manual });
+    }
+  }
+  return items;
+}
+function nszTrimmed(vals, pct) {
+  const a = [...vals].sort((x, y) => x - y), n = a.length;
+  if (!n) return { mean: 0, lo: 0, hi: 0, med: 0, min: 0, max: 0, kept: 0 };
+  let k = Math.floor((n * pct) / 100);
+  if (n - 2 * k < 1) k = Math.floor((n - 1) / 2);
+  const mid = a.slice(k, n - k), mean = mid.reduce((s, x) => s + x, 0) / mid.length;
+  const med = n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2;
+  return { mean, lo: mid[0], hi: mid[mid.length - 1], med, min: a[0], max: a[n - 1], kept: mid.length, cut: k };
+}
+function nszRender(keepTarget) {
+  NSZ.items = nszCollect();
+  const pct = +$("#nszTrim").value;
+  $("#nszTrimV").textContent = pct + " %";
+  const vals = NSZ.items.filter((x) => !x.manual).map((x) => x.v);
+  const st = nszTrimmed(vals, pct);
+  NSZ.mean = st.mean;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  if (!keepTarget || !NSZ.edited) { $("#nszTarget").value = st.mean ? Math.round(st.mean) : ""; NSZ.edited = false; }
+  const nman = NSZ.items.length - vals.length;
+  $("#nszStats").innerHTML = vals.length
+    ? `<span>${vals.length} textos</span><span>mín. ${r1(st.min)}</span><span>máx. ${r1(st.max)}</span><span>mediana ${r1(st.med)}</span><span class="on"><span>media recortada</span> <b>${r1(st.mean)}</b></span>`
+      + (st.cut ? `<span>sin ${st.cut} chico(s) y ${st.cut} grande(s)</span>` : "")
+    : `<span>No hay textos para normalizar${nman ? " (todos los cambiaste a mano)" : ""}.</span>`;
+  // histograma: barras de 2 px; en color la parte que cuenta para la media
+  const H = $("#nszHist");
+  H.innerHTML = "";
+  if (vals.length) {
+    const step = Math.max(1, Math.ceil((st.max - st.min + 1) / 40)), lo = Math.floor(st.min / step) * step;
+    const nb = Math.floor((st.max - lo) / step) + 1, cnt = new Array(nb).fill(0);
+    for (const v of vals) cnt[Math.min(nb - 1, Math.floor((v - lo) / step))]++;
+    const top = Math.max(...cnt), T = +$("#nszTarget").value;
+    cnt.forEach((c, i) => {
+      const a = lo + i * step, d = document.createElement("div");
+      d.className = "bar" + (a + step > st.lo && a <= st.hi ? " in" : "") + (T >= a && T < a + step ? " tg" : "");
+      d.style.height = (c ? 8 + (c / top) * 92 : 0) + "%";
+      d.title = `${a}${step > 1 ? "–" + (a + step - 1) : ""} px: ${c}`;
+      H.appendChild(d);
+    });
+  }
+  const all = document.querySelector('input[name="nszScope"]:checked').value === "all";
+  const widths = new Set(NSZ.items.map((x) => x.p.w));
+  const help = [];  // cada frase aparte, para que se traduzca
+  if (all && widths.size > 1) help.push(`Las páginas tienen distinta resolución: el tamaño es para una página de ${NSZ.refW} px de ancho (como la abierta) y en las demás se ajusta para que se vea igual.`);
+  if (nman) help.push(`${nman} texto(s) que cambiaste a mano no cuentan ni se cambian.`);
+  if (all) help.push("Las páginas omitidas al traducir no se cuentan.");
+  $("#nszHelp").innerHTML = help.map((t) => `<span>${esc(t)}</span>`).join(" ");
+  nszOverflow();
+}
+// los que con el tamaño objetivo no entrarían en su caja
+function nszOverflow() {
+  const T = +$("#nszTarget").value, box = $("#nszOver");
+  box.innerHTML = "";
+  if (!T) return;
+  const over = NSZ.items.filter((x) => !x.manual && (T * x.p.w) / NSZ.refW > nszFit(x.p, x.b) * 1.05 + 0.5);
+  if (!over.length) return;
+  box.insertAdjacentHTML("beforeend", `<div class="h">Con ${T} px, ${over.length} texto(s) se saldrían de su globo (quedan exactos; ajústalos después):</div>`);
+  for (const x of over.slice(0, 40)) {
+    const a = document.createElement("button");
+    a.className = "ghost small";
+    a.textContent = `p. ${S.pages.indexOf(x.p) + 1}: «${(x.b.text || "").replace(/\s+/g, " ").slice(0, 28)}»`;
+    a.setAttribute("translate", "no");
+    a.onclick = async () => { if (x.p.id !== S.cur) await openPage(x.p.id); S.sel = { kind: "text", id: x.b.id }; refreshPanels(); drawUI(); };
+    box.appendChild(a);
+  }
+  if (over.length > 40) box.insertAdjacentHTML("beforeend", `<span class="muted">y ${over.length - 40} más</span>`);
+}
+function openNormSize(scope) {
+  const p = curPage();
+  if (!p) return;
+  NSZ.refW = p.w || 850; NSZ.edited = false;
+  if (scope) document.querySelector(`input[name="nszScope"][value="${scope}"]`).checked = true;
+  nszRender();
+  $("#nszDlg").hidden = false;
+}
+function nszApply() {
+  const T = +$("#nszTarget").value;
+  if (!(T >= 4)) return toast("Escribe un tamaño objetivo (4 px o más).", true);
+  const todo = NSZ.items.filter((x) => !x.manual);
+  if (!todo.length) return toast("No hay textos para cambiar.");
+  const pages = [...new Set(todo.map((x) => x.p))];
+  for (const p of pages) hist(p);
+  for (const { p, b, cur } of todo) {
+    const sz = Math.max(4, Math.round((T * p.w) / NSZ.refW));
+    const R = richRanges(b);  // letras con su propio tamaño: se escalan igual que el resto
+    if (R && cur) for (const r of R) if (r[2] && r[2].s) r[2].s = Math.max(2, Math.round(r[2].s * (sz / cur) * 10) / 10);
+    b.size = sz; b.normSz = sz;
+  }
+  for (const p of pages) { commit(p, "Normalizar tamaño de texto"); persist(p, 0); }
+  if (pages.includes(curPage())) { render2(); refreshPanels(); }
+  toast(`${todo.length} texto(s) en ${pages.length} página(s) quedaron en ${T} px. Se puede deshacer con Ctrl+Z en cada página.`, false, 6000);
+  nszRender(true);
+}
+document.querySelectorAll('input[name="nszScope"]').forEach((r) => (r.onchange = () => nszRender()));
+$("#nszSfx").onchange = () => nszRender();
+$("#nszKeep").onchange = () => nszRender();
+$("#nszTrim").oninput = () => nszRender(true);
+$("#nszTarget").oninput = () => { NSZ.edited = true; nszRender(true); };
+$("#nszUseMean").onclick = () => { NSZ.edited = false; nszRender(); };
+$("#nszClose").onclick = () => ($("#nszDlg").hidden = true);
+$("#nszApply").onclick = nszApply;
+
 function openTexts() {
   if (!S.pages.length) return;
   txtRender();
@@ -6185,6 +6496,7 @@ const MENUS = [
     ["Capítulo y glosario…", "", () => editProject()],
     "-",
     ["Añadir páginas…", "Ctrl+O", () => $("#fileInput").click()],
+    ["Abrir desde mis carpetas…", "", () => openFolders()],
     ["Añadir fuente…", "", () => $("#fontInput").click()],
     "-",
     ["Exportar página como PNG", "Ctrl+E", () => exportPage("png"), hasPage],
@@ -6226,6 +6538,7 @@ const MENUS = [
     ["Traducir todo", "", translateAll, () => S.pages.length > 0],
     ["Traducir solo los textos detectados", "", translateDetected, () => S.pages.some((p) => !p.skip && hasPending(p))],
     ["Textos del capítulo (copiar originales / pegar traducciones)…", "", openTexts, () => S.pages.length > 0],
+    ["Normalizar tamaño de texto…", "", () => openNormSize(), hasPage],
     ["Omitir esta página al traducir", "", () => toggleSkip(curPage()), hasPage, () => !!(curPage() && curPage().skip)],
     "-",
     ["Ver original / ver traducción", "C", toggleOrig, hasPage, () => S.showOrig],
