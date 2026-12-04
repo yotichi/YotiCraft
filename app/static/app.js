@@ -4101,7 +4101,8 @@ function buildPageList() {
       <button class="sk" title="${p.skip ? "Volver a incluir esta página al traducir y detectar" : "Omitir esta página al traducir y detectar"}">${p.skip ? "↺" : "⊘"}</button>
       <button class="x" title="Quitar página">✕</button>`;
     d.querySelector(".sk").onclick = (e) => { e.stopPropagation(); toggleSkip(p); };
-    d.querySelector(".name").textContent = `${i + 1}. ${p.name}`;
+    d.querySelector(".name").textContent = `${i + 1}. ${isMerged(p) ? "⛓ " : ""}${p.name}`;
+    if (isMerged(p)) d.title = `Página unida: ${p.parts.map((q) => q.name).join(" + ")} (al exportar se separa de nuevo)`;
     const here = SYNC.users.filter((o) => o.page === p.id);
     if (here.length) {  // quién más está en esta página
       const w = document.createElement("div"); w.className = "pg-who";
@@ -4291,7 +4292,7 @@ function growLooseBoxes(page, only = null) {  // only: Set de ids (solo esos tex
 async function applyTranslation(page, bubbles, detected = false) {
   const kept = page.state.bubbles.filter(isKept);
   page.state.bubbles = [...bubbles.map((b) => ({ ...b, show: true, mode: "text", size: null, outline: "auto",
-    color: b.kind === "sfx" ? "#ffffff" : "#000000" })), ...kept];
+    color: b.color || (b.kind === "sfx" ? "#ffffff" : "#000000") })), ...kept];
   if (!detected) growLooseBoxes(page);
   page.status = detected || hasPending(page) ? "detected" : "done";
   await preload(page);
@@ -4420,6 +4421,14 @@ async function runAll(detect) {
   const head = cancelled ? "Cancelado. " : "";
   toast(`${head}${verb} ${ok} de ${list.length} páginas.${skipped ? ` ${skipped} omitida(s).` : ""}`);
   status(`${head}${verb} ${ok} de ${list.length} páginas`, false, 5000);
+  cutHint();
+}
+// después de detectar o traducir todo: si hay globos cortados entre páginas (manhwa), se avisa una vez
+async function cutHint() {
+  try {
+    const r = await api("/api/cut_candidates");
+    if (r.pairs.length) toast(`Hay ${r.pairs.length} globo(s) cortado(s) entre páginas. Para trabajarlos enteros: Imagen → Unir páginas.`, false, 8000);
+  } catch (_) {}
 }
 
 // modo local: se leen varias páginas en tu PC y sus textos se traducen en una sola consulta
@@ -4623,7 +4632,117 @@ async function exportPage(fmt = "png") {
   const p = curPage();
   if (!p) return;
   const type = fmt === "jpg" ? "image/jpeg" : "image/png";
+  if (isMerged(p)) {  // página unida: una imagen por cada página original
+    const bl = await renderParts(p, type);
+    bl.forEach((b, i) => downloadBlob(b, (p.parts[i].name || `${i + 1}`).replace(/\.[^.]+$/, "") + "_traducido." + fmt));
+    return;
+  }
   downloadBlob(await renderToBlob(p, type), p.name.replace(/\.[^.]+$/, "") + "_traducido." + fmt);
+}
+// ---------- páginas unidas (manhwa / webtoon) ----------
+function isMerged(p) { return !!(p && Array.isArray(p.parts) && p.parts.length > 1); }
+// la página entera y, si está unida, cortada por donde estaban las páginas originales
+async function renderParts(page, type = "image/png") {
+  if (!isMerged(page)) return [await renderToBlob(page, type)];
+  if (typeof fontsForPage === "function") await fontsForPage(page);
+  await preload(page);
+  const c = mkCanvas(page.w, page.h);
+  render(c.getContext("2d"), page, {});
+  const out = [];
+  for (const q of page.parts) {
+    const t = mkCanvas(q.w, q.h), g = t.getContext("2d");
+    if (type === "image/jpeg") { g.fillStyle = "#fff"; g.fillRect(0, 0, q.w, q.h); }
+    g.drawImage(c, q.dx, q.y, q.w, q.h, 0, 0, q.w, q.h);
+    out.push(await new Promise((res) => t.toBlob(res, type)));
+  }
+  return out;
+}
+// une grupos de páginas seguidas: [[id, id, …], …]; devuelve cuántos globos cortados quedaron enteros
+async function mergeGroups(groups) {
+  if (S.busy) return toast("Espera a que termine lo que se está haciendo.", true);
+  let joined = 0, done = 0, last = null;
+  const errs = [];
+  jobStart("la unión de páginas");
+  try {
+    for (const ids of groups) {
+      jobCheck();
+      status(`Uniendo páginas (${done + 1}/${groups.length})…`, true);
+      try {
+        const r = await api("/api/pages/merge", { method: "POST", job: true, json: { ids, opts: langOpts() } });
+        joined += r.joined; done++; last = r.page.id;
+        if (r.warning) toast(r.warning, true, 7000);
+      } catch (e) { if (isCancel(e)) throw e; errs.push(e.message); }
+    }
+  } catch (e) { if (!isCancel(e)) errs.push(e.message); }
+  jobEnd();
+  status("");
+  const cur = last || S.cur;
+  await reloadPages();
+  if (cur && S.pages.some((p) => p.id === cur)) await openPage(cur);
+  if (done) toast(`${done} unión(es) hecha(s)${joined ? `: ${joined} globo(s) cortado(s) quedaron enteros` : ""}. Al exportar se vuelven a separar.`, false, 6000);
+  if (errs.length) toast(errs.join(" · "), true, 8000);
+}
+// pares de páginas seguidas -> grupos (35-36 y 36-37 se unen juntas: 35-37)
+function chainPairs(pairs) {
+  const order = new Map(S.pages.map((p, i) => [p.id, i])), groups = [];
+  for (const { a, b } of [...pairs].sort((x, y) => order.get(x.a) - order.get(y.a))) {
+    const g = groups[groups.length - 1];
+    if (g && g[g.length - 1] === a) g.push(b); else groups.push([a, b]);
+  }
+  return groups;
+}
+async function openCutDlg(scan = false) {
+  const list = $("#cutList");
+  list.innerHTML = `<p class="info">${scan ? `Mirando los ${S.pages.length - 1} cortes con el detector de globos…` : "Buscando…"}</p>`;
+  $("#cutDlg").hidden = false;
+  $("#cutNext").disabled = !curPage() || S.pages.indexOf(curPage()) >= S.pages.length - 1;
+  $("#cutScan").disabled = scan;
+  let r;
+  if (scan) jobStart("la búsqueda de globos cortados");
+  try { r = await api("/api/cut_candidates" + (scan ? "?scan=1" : ""), scan ? { job: true } : {}); }
+  catch (e) { if (scan) jobEnd(); $("#cutScan").disabled = false; list.innerHTML = ""; return isCancel(e) ? null : toast(e.message, true); }
+  if (scan) jobEnd();
+  $("#cutScan").disabled = false;
+  const idx = (id) => S.pages.findIndex((p) => p.id === id);
+  const groups = chainPairs(r.pairs.filter((x) => idx(x.a) >= 0 && idx(x.b) >= 0));
+  list.innerHTML = "";
+  if (!groups.length) list.innerHTML = r.scanned
+    ? `<p class="info">No encontré globos cortados entre páginas. Si ves uno, abre la primera página y usa «Unir la abierta con la siguiente».</p>`
+    : `<p class="info">No encontré globos cortados entre los textos ya detectados. «Buscar en las imágenes» mira cada corte con el detector de globos (encuentra también los que no se detectaron).</p>`;
+  for (const g of groups) {
+    const row = document.createElement("label");
+    row.className = "chkline cut-row";
+    const tall = g.reduce((s, id) => s + (S.pages[idx(id)].h || 0), 0);
+    row.innerHTML = `<input type="checkbox" checked> <span>p. ${g.map((id) => idx(id) + 1).join(" + ")}</span> <span class="muted" translate="no">${esc(g.map((id) => S.pages[idx(id)].name).join(" + "))}</span> <span class="muted">${tall} px</span>`;
+    row.querySelector("input")._g = g;
+    list.appendChild(row);
+  }
+  $("#cutHelp").textContent = groups.length ? "Los textos cortados que ya estaban traducidos se juntan y se traduce la frase entera. «Separar la página unida» (menú Imagen) la deshace." : "";
+  $("#cutApply").disabled = !groups.length;
+}
+$("#cutClose").onclick = () => ($("#cutDlg").hidden = true);
+$("#cutScan").onclick = () => openCutDlg(true);
+$("#cutApply").onclick = async () => {
+  const g = [...$("#cutList").querySelectorAll("input:checked")].map((x) => x._g);
+  if (!g.length) return;
+  $("#cutDlg").hidden = true;
+  await mergeGroups(g);
+};
+$("#cutNext").onclick = async () => {
+  const p = curPage(), i = S.pages.indexOf(p);
+  if (!p || i < 0 || i >= S.pages.length - 1) return;
+  $("#cutDlg").hidden = true;
+  await mergeGroups([[p.id, S.pages[i + 1].id]]);
+};
+async function splitPage(p) {
+  if (!isMerged(p)) return;
+  if (!confirm(`¿Separar «${p.name}» en sus ${p.parts.length} páginas originales?\n\nCada texto vuelve a la página donde está su centro: un globo que cruza el corte queda en una sola (cortado).`)) return;
+  try {
+    const r = await api(`/api/pages/${p.id}/split`, { method: "POST" });
+    await reloadPages();
+    if (r.pages[0]) await openPage(r.pages[0].id);
+    toast(`Separada en ${r.pages.length} páginas${r.crossed ? `. ${r.crossed} texto(s) cruzaban el corte: revísalos` : ""}.`, false, 6000);
+  } catch (e) { toast(e.message, true); }
 }
 async function exportPsd() {
   const p = curPage();
@@ -4639,11 +4758,13 @@ async function exportAll(fmt, ext = "png") {
   jobStart("la exportación");
   try {
     const fd = new FormData();
+    let n = 0;  // una página unida sale otra vez en sus páginas originales (en PSD queda entera)
     for (let i = 0; i < S.pages.length; i++) {
       jobCheck();
       status(`Preparando ${i + 1}/${S.pages.length}…`, true);
       normalizeState(S.pages[i]);
-      fd.append("files", ext === "psd" ? await buildPsd(S.pages[i]) : await renderToBlob(S.pages[i]), `${i + 1}.${ext}`);
+      if (ext === "psd") fd.append("files", await buildPsd(S.pages[i]), `${++n}.${ext}`);
+      else for (const b of await renderParts(S.pages[i])) fd.append("files", b, `${++n}.${ext}`);
     }
     fd.append("fmt", fmt);
     fd.append("ext", ext);
@@ -6337,7 +6458,9 @@ function nszCollect() {
       const cur = nszCurrent(p, b);
       if (!cur) continue;
       const manual = keep && b.normSz != null && b.size !== b.normSz;  // lo cambiaste a mano después de normalizar
-      items.push({ p, b, cur, v: (cur * NSZ.refW) / p.w, manual });
+      // cortado por el borde de arriba o de abajo (sigue en la otra página): su letra es más chica, no cuenta para la media
+      const r = b.src || b.box, edge = !!r && (r[1] <= 0.012 * p.h || r[1] + r[3] >= 0.988 * p.h);
+      items.push({ p, b, cur, v: (cur * NSZ.refW) / p.w, manual, edge });
     }
   }
   return items;
@@ -6355,12 +6478,13 @@ function nszRender(keepTarget) {
   NSZ.items = nszCollect();
   const pct = +$("#nszTrim").value;
   $("#nszTrimV").textContent = pct + " %";
-  const vals = NSZ.items.filter((x) => !x.manual).map((x) => x.v);
+  const vals = NSZ.items.filter((x) => !x.manual && !x.edge).map((x) => x.v);
+  const nedge = NSZ.items.filter((x) => !x.manual && x.edge).length;
   const st = nszTrimmed(vals, pct);
   NSZ.mean = st.mean;
   const r1 = (v) => Math.round(v * 10) / 10;
   if (!keepTarget || !NSZ.edited) { $("#nszTarget").value = st.mean ? Math.round(st.mean) : ""; NSZ.edited = false; }
-  const nman = NSZ.items.length - vals.length;
+  const nman = NSZ.items.filter((x) => x.manual).length;
   $("#nszStats").innerHTML = vals.length
     ? `<span>${vals.length} textos</span><span>mín. ${r1(st.min)}</span><span>máx. ${r1(st.max)}</span><span>mediana ${r1(st.med)}</span><span class="on"><span>media recortada</span> <b>${r1(st.mean)}</b></span>`
       + (st.cut ? `<span>sin ${st.cut} chico(s) y ${st.cut} grande(s)</span>` : "")
@@ -6386,6 +6510,7 @@ function nszRender(keepTarget) {
   const help = [];  // cada frase aparte, para que se traduzca
   if (all && widths.size > 1) help.push(`Las páginas tienen distinta resolución: el tamaño es para una página de ${NSZ.refW} px de ancho (como la abierta) y en las demás se ajusta para que se vea igual.`);
   if (nman) help.push(`${nman} texto(s) que cambiaste a mano no cuentan ni se cambian.`);
+  if (nedge) help.push(`${nedge} texto(s) cortados por el borde de la página no cuentan para la media (sí se cambian). Si siguen en la otra página, únelas: Imagen → Unir páginas.`);
   if (all) help.push("Las páginas omitidas al traducir no se cuentan.");
   $("#nszHelp").innerHTML = help.map((t) => `<span>${esc(t)}</span>`).join(" ");
   nszOverflow();
@@ -6539,6 +6664,8 @@ const MENUS = [
     ["Traducir solo los textos detectados", "", translateDetected, () => S.pages.some((p) => !p.skip && hasPending(p))],
     ["Textos del capítulo (copiar originales / pegar traducciones)…", "", openTexts, () => S.pages.length > 0],
     ["Normalizar tamaño de texto…", "", () => openNormSize(), hasPage],
+    ["Unir páginas (globos cortados entre páginas)…", "", () => openCutDlg(), () => S.pages.length > 1],
+    ["Separar la página unida", "", () => splitPage(curPage()), () => !!(curPage() && isMerged(curPage()))],
     ["Omitir esta página al traducir", "", () => toggleSkip(curPage()), hasPage, () => !!(curPage() && curPage().skip)],
     "-",
     ["Ver original / ver traducción", "C", toggleOrig, hasPage, () => S.showOrig],

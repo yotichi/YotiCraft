@@ -17,6 +17,7 @@ Sirve para poner todos los textos del capítulo, o de la página, en un mismo ta
 - **Recortar extremos (0–25 %, 15 % por defecto)**: descarta ese porcentaje de los textos más chicos y el mismo de los más grandes, y promedia el resto. Esa es la **media recortada**.
   - Con 0 % es la media normal.
   - También se muestran el mínimo, el máximo y la mediana.
+- **Textos cortados por el borde**: los que tocan el borde de arriba o de abajo de la página (un globo que sigue en otra página) tienen la letra más chica y no cuentan para la media, pero sí se cambian. Si siguen en la otra página, conviene unirlas (ver `CAMBIOS-UNIR-PAGINAS.md`).
 - **Tamaño objetivo**: viene lleno con la media recortada. Puedes escribir otro número; **↺ media** vuelve a poner la media.
 
 ## Al aplicar

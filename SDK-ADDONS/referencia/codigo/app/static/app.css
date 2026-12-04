@@ -823,3 +823,9 @@ body.ws-edit .dock > .ws-split::after { background: #3f7fb5aa; }
 @media (max-width: 900px), (max-height: 520px) {
   .dock > #propsPanel, .dock > #layersPanel { flex: 1 1 0 !important; max-height: none !important; }
 }
+
+/* unir páginas */
+.cut-dialog { width: min(560px, 96vw); }
+.cut-list { max-height: 40vh; overflow: auto; border: 1px solid var(--line2); border-radius: 6px; padding: 4px 8px; margin: 4px 0 8px; }
+.cut-row { display: flex; gap: 8px; align-items: center; padding: 5px 0; }
+.cut-row .muted { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

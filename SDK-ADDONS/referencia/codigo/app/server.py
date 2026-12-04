@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
 import socket
 import sys
 import threading
@@ -1098,7 +1099,7 @@ def _clean_one(img, pid, bid, box, art=False, others=(), poly=None, limit=None):
         patch = {"x": x, "y": y, "w": int(pimg.shape[1]), "h": int(pimg.shape[0]),
                  "url": f"{proj_url()}/patches/{name}"}
     return {"patch": patch, "layout": [int(v) for v in r["layout"]], "shape": r.get("shape"),
-            "method": r["method"]}
+            "method": r["method"], "fg": r.get("fg")}
 
 
 def _iou(a, b):
@@ -1256,6 +1257,8 @@ def _build_bubbles(pid, path, items, keep_ids=(), cfg=None):
             pass
     # Pedazos de un mismo texto (la IA o el detector partieron un globo en columnas) se juntan; textos
     # separados se quedan separados aunque sus globos estén pegados (cada uno usa su parte del globo).
+    unread = [it for it in items if it.get("unread")]
+    items = [it for it in items if not it.get("unread")]
     merged = []
     for g in cleaner.group_items(items):
         if len(g) == 1:
@@ -1267,15 +1270,22 @@ def _build_bubbles(pid, path, items, keep_ids=(), cfg=None):
         merged.append({**its[0], "box": [min(xs), min(ys), max(x2) - min(xs), max(y2) - min(ys)],
                        "orig": "\n".join(it["orig"] for it in its if it["orig"]).strip(),
                        "text": " ".join(it.get("text", "") for it in its if it.get("text")).strip()})
-    items = merged
+    items = merged + unread
     out = []
     for n, it in enumerate(items):
         bid = uuid.uuid4().hex[:8]
+        if it.get("unread"):  # el detector vio texto pero el OCR no lo leyó: se marca, sin borrar nada
+            bx = [int(v) for v in it["box"]]
+            out.append({"id": bid, "kind": "bubble", "orig": "", "text": "", "src": bx, "box": bx, "patch": None,
+                        "shape": None, "shapeAt": bx[:2], "method": "unread", "name": "(no se pudo leer: usa «Leer zona»)"})
+            continue
         others = [o["box"] for k, o in enumerate(items) if k != n and o["kind"] != "sfx"]
         c = _clean_one(img, pid, bid, it["box"], art=it["kind"] == "sfx", others=others)
         b = {"id": bid, "kind": it["kind"], "orig": it["orig"], "text": it["text"],
              "src": [int(v) for v in it["box"]], "box": c["layout"], "patch": c["patch"],
              "shape": c["shape"], "shapeAt": c["layout"][:2], "method": c["method"]}
+        if c.get("fg"):  # recuadro oscuro: la traducción va en el color de las letras originales
+            b["color"] = c["fg"]
         if it["kind"] == "sfx":  # la onomatopeya va en su lugar, sin ajustarse a un globo
             b["box"], b["shape"] = [int(v) for v in it["box"]], None
         out.append(b)
@@ -1299,6 +1309,458 @@ def _sfx_items(path, opts, cfg, items):
     return [s for s in sfx if not any(_overlaps(s["box"], it["box"]) > 0.5 for it in items)], ""
 
 
+# ---------- páginas unidas (manhwa / webtoon): un globo cortado entre dos páginas queda entero ----------
+# Unir: las imágenes se apilan en una página larga y todo lo que había (textos, trazos, capas de píxeles) se corre
+# a su lugar. p["parts"] recuerda cada página original ({name, y, dx, w, h}): al exportar se vuelve a cortar por ahí
+# y «Separar» la deshace. Para leer, cada parte se lee por separado (los detectores achican la imagen entera a
+# 640-1024 px: una tira larga quedaría con letras diminutas) y los textos cortados por un corte se juntan.
+MERGE_MAX_H, MERGE_MAX_PX = 16000, 16_000_000  # lo que aguanta el lienzo de un navegador de tablet
+CUT_NEAR = 0.10   # qué tan cerca del corte puede estar el texto (fracción del alto de la parte)
+
+
+def _parts(p):
+    q = p.get("parts")
+    return q if isinstance(q, list) and len(q) > 1 else None
+
+
+def _shift_xy(d, dx, dy):
+    if isinstance(d, dict):
+        if isinstance(d.get("x"), (int, float)):
+            d["x"] += dx
+        if isinstance(d.get("y"), (int, float)):
+            d["y"] += dy
+
+
+def _num(t):
+    try:
+        return float(t) == float(t)  # números de Python y de numpy (el detector local da numpy.int64)
+    except (TypeError, ValueError):
+        return False
+
+
+def _shift_rect(v, dx, dy):
+    if isinstance(v, (list, tuple)) and len(v) >= 2 and _num(v[0]) and _num(v[1]):
+        return [float(v[0]) + dx, float(v[1]) + dy, *[float(t) if _num(t) else t for t in v[2:]]]
+    return v
+
+
+def _shift_bubble(b, dx, dy):
+    import copy
+    b = copy.deepcopy(b)
+    for k in ("src", "box", "shapeAt"):
+        if k in b:
+            b[k] = _shift_rect(b[k], dx, dy)
+    _shift_xy(b.get("patch"), dx, dy)
+    for k in ("patchOrig", "xpatch"):
+        for d in b.get(k) or []:
+            _shift_xy(d, dx, dy)
+    sh = b.get("shape")
+    if isinstance(sh, dict):
+        if isinstance(sh.get("y"), (int, float)):
+            sh["y"] += dy
+        if isinstance(sh.get("rows"), list):
+            sh["rows"] = [[r[0] + dx, r[1] + dx] if isinstance(r, list) and len(r) == 2 else r for r in sh["rows"]]
+        if "bbox" in sh:
+            sh["bbox"] = _shift_rect(sh["bbox"], dx, dy)
+    return b
+
+
+def _shift_stroke(st, dx, dy):
+    import copy
+    st = copy.deepcopy(st)
+    if isinstance(st.get("pts"), list):
+        st["pts"] = [[q[0] + dx, q[1] + dy, *q[2:]] if isinstance(q, list) and len(q) >= 2 else q for q in st["pts"]]
+    if st.get("type") == "patch":
+        _shift_xy(st, dx, dy)
+    _shift_xy(st.get("craftSymmetry"), dx, dy)
+    return st
+
+
+def _bbox(v):
+    return [float(t) for t in v[:4]] if isinstance(v, (list, tuple)) and len(v) >= 4 else None
+
+
+def _gray(path):
+    import cv2
+    return cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+
+
+def _same_bubble(gray, a, b):
+    """¿El texto a (arriba del corte) y el b (abajo) están en el mismo globo? Entre los dos no tiene que haber
+    tinta: en la mitad o más de las columnas que comparten, el papel sigue claro de uno al otro."""
+    x0, x1 = max(a[0], b[0]), min(a[0] + a[2], b[0] + b[2])
+    if x1 - x0 < 0.3 * min(a[2], b[2]):
+        return False
+    y0, y1 = int(a[1] + a[3]), int(b[1])
+    if gray is None or y1 <= y0:
+        return True
+    strip = gray[max(0, y0):min(gray.shape[0], y1), max(0, int(x0)):min(gray.shape[1], int(x1))]
+    if strip.size == 0:
+        return True
+    clear = (strip > 170).all(axis=0)
+    return clear.mean() >= 0.5
+
+
+def _cut_pairs(boxes, parts, gray, kinds=None):
+    """Pares (i, j) de textos que un corte entre partes partió: i arriba del corte, j abajo."""
+    pairs, used = [], set()
+    for k in range(len(parts) - 1):
+        cut = parts[k + 1]["y"]
+        hu, hd = parts[k]["h"], parts[k + 1]["h"]
+        up = [i for i, b in enumerate(boxes) if b and i not in used and b[1] < cut
+              and cut - (b[1] + b[3]) <= CUT_NEAR * hu and (not kinds or kinds[i] != "sfx")]
+        dn = [j for j, b in enumerate(boxes) if b and j not in used and b[1] + b[3] > cut
+              and b[1] - cut <= CUT_NEAR * hd and b[1] >= cut - 0.02 * hd and (not kinds or kinds[j] != "sfx")]
+        cand = []
+        for i in up:
+            for j in dn:
+                if i == j:
+                    continue
+                a, b = boxes[i], boxes[j]
+                ov = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+                if ov > 0 and _same_bubble(gray, a, b):
+                    cand.append((-ov, i, j))
+        for _ov, i, j in sorted(cand):
+            if i not in used and j not in used:
+                used |= {i, j}
+                pairs.append((i, j))
+    return pairs
+
+
+def _join_items(items, parts, gray):
+    """Junta los textos leídos por partes que un corte partió (el mismo globo a los dos lados)."""
+    boxes = [_bbox(it.get("box")) for it in items]
+    pairs = _cut_pairs(boxes, parts, gray, [it.get("kind") for it in items])
+    drop = set()
+    for i, j in pairs:
+        a, b = items[i], items[j]
+        A, B = boxes[i], boxes[j]
+        x0, y0 = min(A[0], B[0]), min(A[1], B[1])
+        x1, y1 = max(A[0] + A[2], B[0] + B[2]), max(A[1] + A[3], B[1] + B[3])
+        a["box"] = [x0, y0, x1 - x0, y1 - y0]
+        a["orig"] = "\n".join(t for t in ((a.get("orig") or "").strip(), (b.get("orig") or "").strip()) if t)
+        a["text"] = " ".join(t for t in ((a.get("text") or "").strip(), (b.get("text") or "").strip()) if t)
+        a["_joined"] = True
+        drop.add(j)
+    return [it for k, it in enumerate(items) if k not in drop], len(pairs)
+
+
+def _read_parts(p, read):
+    """Lee la página con read(ruta) -> items; si es una página unida, parte por parte (cada una del tamaño de una
+    página normal) y además una ventana del mismo alto centrada en cada corte: un texto que el corte parte se lee
+    entero ahí, y reemplaza a los pedazos que leyeron las partes. Lo que aún quede partido se junta al final."""
+    parts = _parts(p)
+    if not parts:
+        return read(page_path(p)), 0
+    img = Image.open(page_path(p))
+    img.load()
+    W, H = img.size
+    items, seam = [], []
+
+    def run(td, name, box):
+        f = Path(td) / name
+        img.crop(box).convert("RGB").save(f)
+        out = []
+        for it in read(f) or []:
+            if _bbox(it.get("box")):
+                it["box"] = _shift_rect(it["box"], box[0], box[1])
+                out.append(it)
+        return out
+    with tempfile.TemporaryDirectory() as td:
+        for i, q in enumerate(parts):
+            _check_cancel()
+            items += run(td, f"parte{i}.png", (q["dx"], q["y"], q["dx"] + q["w"], q["y"] + q["h"]))
+        for k in range(len(parts) - 1):
+            _check_cancel()
+            cut = parts[k + 1]["y"]
+            half = min(parts[k]["h"], parts[k + 1]["h"]) // 2
+            y0, y1 = max(0, cut - half), min(H, cut + half)
+            for it in run(td, f"corte{k}.png", (0, y0, W, y1)):
+                b = _bbox(it["box"])
+                inside = (b[1] > y0 + 3 or y0 == 0) and (b[1] + b[3] < y1 - 3 or y1 == H)
+                if b[1] < cut - 2 and b[1] + b[3] > cut + 2 and inside:  # cruza el corte y se leyó entero
+                    seam.append(it)
+    if seam:
+        def ov(a, b):
+            iw = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+            ih = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+            return max(0, iw) * max(0, ih) / max(1.0, a[2] * a[3])
+        sb = [_bbox(it["box"]) for it in seam]
+        items = [it for it in items if not any(ov(_bbox(it["box"]), b) > 0.3 for b in sb)] + seam
+    return _join_items(items, parts, _gray(page_path(p)))
+
+
+def _merge_status(pages):
+    st = {q.get("status") for q in pages}
+    if len(st) == 1:
+        return st.pop()
+    return "pending" if "pending" in st else "detected" if "detected" in st else "done"
+
+
+@app.post("/api/pages/merge")
+def merge_pages(body: dict = Body(...)):
+    """Une páginas seguidas en una larga. Los textos que el corte partía se juntan en uno (se vuelve a borrar el
+    globo entero y, si estaban traducidos, se traduce la frase completa)."""
+    ids = [str(x) for x in body.get("ids") or []]
+    if len(ids) < 2:
+        raise HTTPException(400, "Elige al menos dos páginas seguidas")
+    with LOCK:
+        pages = load_index()
+        pos = {p["id"]: i for i, p in enumerate(pages)}
+        if any(i not in pos for i in ids):
+            raise HTTPException(404, "Página no encontrada")
+        idx = sorted(pos[i] for i in ids)
+        if idx != list(range(idx[0], idx[0] + len(idx))):
+            raise HTTPException(400, "Las páginas tienen que ser seguidas")
+        src = [pages[i] for i in idx]
+        ims = []
+        for q in src:
+            im = Image.open(page_path(q))
+            im.load()
+            ims.append(im.convert("RGB"))
+        W = max(im.width for im in ims)
+        H = sum(im.height for im in ims)
+        if H > MERGE_MAX_H or W * H > MERGE_MAX_PX:
+            raise HTTPException(400, f"Quedaría de {W}×{H} px: es demasiado alto para el navegador "
+                                     f"(máximo {MERGE_MAX_H} px de alto). Une menos páginas.")
+        # las partes originales (si una ya estaba unida, se mantienen sus partes)
+        parts, offs, y = [], [], 0
+        for q, im in zip(src, ims):
+            dx = (W - im.width) // 2
+            offs.append((dx, y))
+            for sub in (_parts(q) or [{"name": q.get("name"), "y": 0, "dx": 0, "w": im.width, "h": im.height}]):
+                parts.append({"name": sub.get("name"), "y": sub["y"] + y, "dx": sub["dx"] + dx, "w": sub["w"], "h": sub["h"]})
+            y += im.height
+        out = Image.new("RGB", (W, H), (255, 255, 255))
+        for im, (dx, oy) in zip(ims, offs):
+            out.paste(im, (dx, oy))
+        nid = uuid.uuid4().hex[:12]
+        all_jpg = all(Path(q["file"]).suffix.lower() in (".jpg", ".jpeg") for q in src)
+        fname = nid + (".jpg" if all_jpg else ".png")
+        if all_jpg:
+            out.save(pages_dir() / fname, "JPEG", quality=95, subsampling=0)
+        else:
+            out.save(pages_dir() / fname, "PNG", compress_level=3)
+        # lo que había en cada página, en su nuevo lugar
+        bubbles, strokes, paint, groups, seen_l, seen_g = [], [], [], [], {}, set()
+        raster = {}  # capa -> [(página, versión, dx, dy)]
+        for q, (dx, oy) in zip(src, offs):
+            st = q.get("state") or {}
+            bubbles += [_shift_bubble(b, dx, oy) for b in st.get("bubbles") or []]
+            strokes += [_shift_stroke(t, dx, oy) for t in st.get("strokes") or []]
+            for l in st.get("paint") or []:
+                if not isinstance(l, dict):
+                    continue
+                lid = str(l.get("id", ""))
+                if lid not in seen_l:
+                    seen_l[lid] = dict(l)
+                    paint.append(seen_l[lid])
+                if l.get("kind") == "raster" and l.get("px"):
+                    raster.setdefault(lid, []).append((q["id"], str(l["px"]), dx, oy))
+            for g in st.get("groups") or []:
+                if isinstance(g, dict) and g.get("id") not in seen_g:
+                    seen_g.add(g.get("id"))
+                    groups.append(g)
+        for lid, items in raster.items():
+            if not _RASTER_ID.match(lid):
+                continue
+            lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            for opid, rev, dx, oy in items:
+                f = raster_dir() / f"{opid}_{lid}_{rev}.png"
+                if f.exists():
+                    im = Image.open(f)
+                    im.load()
+                    lay.paste(im.convert("RGBA"), (dx, oy))
+            rev = uuid.uuid4().hex[:12]
+            lay.save(raster_dir() / f"{nid}_{lid}_{rev}.png", "PNG", compress_level=3)
+            seen_l[lid]["px"] = rev
+        # globos partidos por un corte: uno solo, con el globo entero borrado de nuevo
+        joined = 0
+        boxes = [_bbox(b.get("src") or b.get("box")) if b.get("mode") != "box" else None for b in bubbles]
+        pairs = _cut_pairs(boxes, parts, _gray(pages_dir() / fname), [b.get("kind") for b in bubbles])
+        if pairs:
+            img = cleaner.read_image(pages_dir() / fname)
+            drop = set()
+            for i, j in pairs:
+                a, b = bubbles[i], bubbles[j]
+                A, B = boxes[i], boxes[j]
+                x0, y0 = min(A[0], B[0]), min(A[1], B[1])
+                x1, y1 = max(A[0] + A[2], B[0] + B[2]), max(A[1] + A[3], B[1] + B[3])
+                box = [int(x0), int(y0), int(x1 - x0), int(y1 - y0)]
+                others = [bb for k, bb in enumerate(boxes) if bb and k not in (i, j) and bubbles[k].get("kind") != "sfx"]
+                try:
+                    c = _clean_one(img, nid, a["id"], box, others=others)
+                except Exception as e:
+                    print("  No se pudo borrar el globo unido:", e)
+                    continue
+                orig = "\n".join(t for t in ((a.get("orig") or "").strip(), (b.get("orig") or "").strip()) if t)
+                text = " ".join(t for t in ((a.get("text") or "").strip(), (b.get("text") or "").strip()) if t)
+                a.update({"orig": orig, "text": text, "src": box, "box": c["layout"], "patch": c["patch"],
+                          "shape": c["shape"], "shapeAt": c["layout"][:2], "method": c["method"], "_retr": bool(text)})
+                for k in ("patchOrig", "xpatch"):
+                    a.pop(k, None)
+                drop.add(j)
+                joined += 1
+            bubbles = [b for k, b in enumerate(bubbles) if k not in drop]
+        names = [q.get("name") or "" for q in src]
+        page = {"id": nid, "name": names[0] + (" + " + names[-1] if len(names) == 2 else f" … {names[-1]} ({len(names)})"),
+                "file": fname, "w": W, "h": H, "status": _merge_status(src), "parts": parts,
+                "state": {"bubbles": bubbles, "strokes": strokes, "paint": paint,
+                          "vis": (src[0].get("state") or {}).get("vis") or {"bg": True, "clean": True}, "groups": groups}}
+        pages[idx[0]:idx[-1] + 1] = [page]
+        save_index(pages)
+    # los textos juntados que estaban traducidos: se traduce la frase entera (fuera del candado: puede tardar)
+    retr = [b for b in page["state"]["bubbles"] if b.pop("_retr", False)]
+    warn = ""
+    if retr and body.get("translate", True):
+        cfg = cfg_for_project()
+        topts = body.get("opts") if isinstance(body.get("opts"), dict) else {}
+        for b in retr:
+            try:
+                if cfg.get("mode") == "local" and cfg.get("local_translator") == "google":
+                    b["text"] = llm.google_translate(b["orig"], topts.get("source", "ja"), topts.get("target", "es"))
+                else:
+                    b["text"] = llm.translate_text(cfg, b["orig"], topts) or b["text"]
+            except Exception as e:
+                warn = f"No se pudo traducir de nuevo la frase unida: {e} Quedaron las dos traducciones juntas."
+        with LOCK:
+            pages = load_index()
+            for q in pages:
+                if q["id"] == nid:
+                    q["state"]["bubbles"] = page["state"]["bubbles"]
+            save_index(pages)
+    return {"page": public(page), "joined": joined, "warning": warn}
+
+
+@app.post("/api/pages/{pid}/split")
+def split_page(pid: str):
+    """Separa una página unida en sus páginas originales. Cada texto y trazo vuelve a la página donde está su
+    centro (un globo que cruzaba el corte queda en una sola, cortado)."""
+    with LOCK:
+        pages = load_index()
+        k = next((i for i, q in enumerate(pages) if q["id"] == pid), None)
+        if k is None:
+            raise HTTPException(404, "Página no encontrada")
+        p = pages[k]
+        parts = _parts(p)
+        if not parts:
+            raise HTTPException(400, "Esta página no está unida")
+        img = Image.open(page_path(p))
+        img.load()
+        st = p.get("state") or {}
+        ext = Path(p["file"]).suffix.lower()
+
+        def part_of(yc):
+            for i, q in enumerate(parts):
+                if yc < q["y"] + q["h"]:
+                    return i
+            return len(parts) - 1
+        new, crossed = [], 0
+        for q in parts:
+            nid = uuid.uuid4().hex[:12]
+            crop = img.crop((q["dx"], q["y"], q["dx"] + q["w"], q["y"] + q["h"]))
+            fname = nid + (".jpg" if ext in (".jpg", ".jpeg") else ".png")
+            if fname.endswith(".jpg"):
+                crop.convert("RGB").save(pages_dir() / fname, "JPEG", quality=95, subsampling=0)
+            else:
+                crop.save(pages_dir() / fname, "PNG", compress_level=3)
+            new.append({"id": nid, "name": q.get("name") or p.get("name"), "file": fname, "w": q["w"], "h": q["h"],
+                        "status": p.get("status", "pending"),
+                        "state": {"bubbles": [], "strokes": [], "paint": [dict(l) for l in st.get("paint") or [] if isinstance(l, dict)],
+                                  "vis": st.get("vis") or {"bg": True, "clean": True}, "groups": list(st.get("groups") or [])}})
+        for b in st.get("bubbles") or []:
+            r = _bbox(b.get("src") or b.get("box")) or [0, 0, 0, 0]
+            i = part_of(r[1] + r[3] / 2)
+            q = parts[i]
+            if r[1] < q["y"] or r[1] + r[3] > q["y"] + q["h"]:
+                crossed += 1
+            new[i]["state"]["bubbles"].append(_shift_bubble(b, -q["dx"], -q["y"]))
+        for t in st.get("strokes") or []:
+            pts = t.get("pts") if isinstance(t.get("pts"), list) else None
+            yc = (t.get("y", 0) + t.get("h", 0) / 2) if t.get("type") == "patch" else \
+                (sum(pt[1] for pt in pts) / len(pts) if pts else 0)
+            i = part_of(yc)
+            new[i]["state"]["strokes"].append(_shift_stroke(t, -parts[i]["dx"], -parts[i]["y"]))
+        for l in st.get("paint") or []:
+            if isinstance(l, dict) and l.get("kind") == "raster" and l.get("px") and _RASTER_ID.match(str(l.get("id", ""))):
+                f = raster_dir() / f"{pid}_{l['id']}_{l['px']}.png"
+                if not f.exists():
+                    continue
+                lay = Image.open(f)
+                lay.load()
+                for q, n in zip(parts, new):
+                    rev = uuid.uuid4().hex[:12]
+                    lay.crop((q["dx"], q["y"], q["dx"] + q["w"], q["y"] + q["h"])).save(
+                        raster_dir() / f"{n['id']}_{l['id']}_{rev}.png", "PNG", compress_level=3)
+                    for nl in n["state"]["paint"]:
+                        if nl.get("id") == l["id"]:
+                            nl["px"] = rev
+        pages[k:k + 1] = new
+        save_index(pages)
+    return {"pages": [public(n) for n in new], "crossed": crossed}
+
+
+def _seam_has_bubble(a, b):
+    """Mira la imagen alrededor del corte entre las páginas a y b (la mitad de abajo de una y la de arriba de la
+    otra, pegadas) con el detector de globos local: ¿hay un globo o un texto que cruce el corte?"""
+    import numpy as np
+    import local_reader
+    ia, ib = Image.open(page_path(a)).convert("RGB"), Image.open(page_path(b)).convert("RGB")
+    W = max(ia.width, ib.width)
+    ha, hb = min(ia.height, 800), min(ib.height, 800)
+    im = Image.new("RGB", (W, ha + hb), (255, 255, 255))
+    im.paste(ia.crop((0, ia.height - ha, ia.width, ia.height)), ((W - ia.width) // 2, 0))
+    im.paste(ib.crop((0, 0, ib.width, hb)), ((W - ib.width) // 2, ha))
+    import cv2
+    arr = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
+    local_reader._bubbles.load()
+    texts, globos = local_reader._bubbles.detect(arr)
+    for x, y, w, h, *_ in list(globos) + list(texts):
+        if y < ha - 4 and y + h > ha + 4 and w > 0.08 * W:
+            return True
+    return False
+
+
+@app.get("/api/cut_candidates")
+def cut_candidates(scan: int = 0):
+    """Páginas seguidas con un texto pegado al borde de abajo y otro pegado al de arriba de la siguiente, en el
+    mismo lugar (un globo que el corte partió): las que conviene unir. Con scan=1 además se mira la imagen de cada
+    corte con el detector de globos (encuentra los que aún no se detectaron o el OCR no leyó; tarda ~2 s por corte)."""
+    pages = load_index()
+    out = []
+    if scan:
+        try:
+            for a, b in zip(pages, pages[1:]):
+                _check_cancel()
+                if a.get("skip") or b.get("skip"):
+                    continue
+                if _seam_has_bubble(a, b):
+                    out.append({"a": a["id"], "b": b["id"]})
+            return {"pairs": out, "scanned": True}
+        except HTTPException:
+            raise
+        except Exception as e:  # sin el detector local (modo IA sin modelos): solo con lo ya detectado
+            print("  No se pudo mirar los cortes con el detector:", e)
+            out = []
+    for a, b in zip(pages, pages[1:]):
+        if a.get("skip") or b.get("skip"):
+            continue
+        ha, hb = a.get("h") or 0, b.get("h") or 0
+        if not ha or not hb:
+            continue
+        lo = [_bbox(x.get("src") or x.get("box")) for x in (a.get("state") or {}).get("bubbles") or []
+              if x.get("kind") != "sfx" and x.get("mode") != "box"]
+        up = [_bbox(x.get("src") or x.get("box")) for x in (b.get("state") or {}).get("bubbles") or []
+              if x.get("kind") != "sfx" and x.get("mode") != "box"]
+        lo = [r for r in lo if r and ha - (r[1] + r[3]) <= CUT_NEAR * ha]
+        up = [r for r in up if r and r[1] <= CUT_NEAR * hb]
+        da = (( (b.get("w") or 0) - (a.get("w") or 0)) // 2)
+        hit = any(min(r[0] + r[2], u[0] + u[2] - da) - max(r[0], u[0] - da) > 0.3 * min(r[2], u[2]) for r in lo for u in up)
+        if hit:
+            out.append({"a": a["id"], "b": b["id"]})
+    return {"pairs": out}
+
+
 @app.post("/api/pages/{pid}/translate")
 def translate(pid: str, opts: dict = Body(...)):
     p = get_page(pid)
@@ -1307,13 +1769,24 @@ def translate(pid: str, opts: dict = Body(...)):
     detect = opts.get("translate") is False  # "Detectar textos": leer y borrar, pero sin traducir
     try:
         if cfg.get("mode") == "local":
-            items = _local_read(page_path(p), {**opts, "extra": cfg.get("extra", ""), "translate": not detect}, cfg)
+            items, joined = _read_parts(p, lambda f: _local_read(f, {**opts, "extra": cfg.get("extra", ""), "translate": not detect}, cfg))
             if opts.get("sfx"):
                 more, warn = _sfx_items(page_path(p), opts, cfg, items)
                 items += more
         else:
-            items = llm.translate_page(cfg, page_path(p), {**opts, "detect_only": detect},
-                                       log_path=DATA / "respuestas_ia.log")
+            items, joined = _read_parts(p, lambda f: llm.translate_page(cfg, f, {**opts, "detect_only": detect},
+                                                                        log_path=DATA / "respuestas_ia.log"))
+        if joined and not detect:  # un globo partido por un corte: se traduce la frase entera, no los dos pedazos
+            for it in items:
+                if it.pop("_joined", False) and (it.get("orig") or "").strip():
+                    _check_cancel()
+                    try:
+                        if cfg.get("mode") == "local" and cfg.get("local_translator") == "google":
+                            it["text"] = llm.google_translate(it["orig"], opts.get("source", "ja"), opts.get("target", "es"))
+                        else:
+                            it["text"] = llm.translate_text(cfg, it["orig"], opts) or it.get("text", "")
+                    except llm.LLMError:
+                        pass
         items = _drop_nontext(items, cfg, p.get("w") or 0, p.get("h") or 0)
         if not items:
             return {"bubbles": [],
@@ -1384,7 +1857,7 @@ def translate_batch(body: dict = Body(...)):
     for p in pages:
         _check_cancel()
         try:
-            read[p["id"]] = _local_read(page_path(p), {**ropts, "translate": False}, cfg)
+            read[p["id"]] = _read_parts(p, lambda f: _local_read(f, {**ropts, "translate": False}, cfg))[0]
             read[p["id"]] = _drop_nontext(read[p["id"]], cfg, p.get("w") or 0, p.get("h") or 0)
         except HTTPException as e:
             errors[p["id"]] = e.detail
@@ -1412,6 +1885,8 @@ def translate_batch(body: dict = Body(...)):
             texts, labels, refs = [], [], []
             for i, p in enumerate(ch):
                 for it in read[p["id"]]:
+                    if not (it.get("orig") or "").strip():  # «no se pudo leer»: nada que traducir
+                        continue
                     texts.append(it["orig"])
                     labels.append(page_no.get(p["id"], i + 1))
                     refs.append(it)

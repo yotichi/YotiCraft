@@ -295,6 +295,22 @@
   </div>
 </div>
 
+<div class="modal" id="cutDlg" hidden>
+  <div class="dialog cut-dialog">
+    <h2>Unir páginas</h2>
+    <p class="help">Para manhwa y webtoon: si un globo quedó cortado entre dos páginas, únelas y el globo se trabaja entero
+      (se detecta, se borra y se traduce como uno solo). Al exportar se vuelven a cortar justo donde estaban, con el mismo alto.</p>
+    <div class="sec-h">Globos cortados que encontré</div>
+    <div class="cut-list" id="cutList"></div>
+    <div class="help" id="cutHelp"></div>
+    <div class="dialog-actions">
+      <button id="cutClose" class="ghost">Cerrar</button>
+      <button id="cutScan" title="Mira la imagen de cada corte con el detector de globos: encuentra también los globos cortados que no se detectaron (tarda ~2 s por corte)">Buscar en las imágenes</button>
+      <button id="cutNext" title="Une la página abierta con la que sigue, haya o no un globo cortado">Unir la abierta con la siguiente</button>
+      <button id="cutApply" class="primary">Unir las marcadas</button>
+    </div>
+  </div>
+</div>
 <div class="modal" id="nszDlg" hidden>
   <div class="dialog nsz-dialog">
     <h2>Normalizar tamaño de texto</h2>

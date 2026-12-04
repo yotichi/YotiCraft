@@ -524,6 +524,13 @@ class RapidOcrEngine:
                        if not (sc < 0.5 or (sc < 0.8 and len(re.sub(r"[\W_]", "", t)) <= 2))]
             q = sum(len(re.sub(r"[\W_]", "", t)) * (sc - 0.6) for t, sc in out)
             out = [t for t, _ in out]
+            # Una sola línea (recorte ancho y bajo, p. ej. texto blanco en un recuadro negro): el detector de RapidOCR
+            # a veces la parte en pedazos y lee basura («+» por «크크큭…»). Se lee también entera y gana la mejor.
+            if len(out) <= 2 and g.width >= 2.2 * g.height:
+                t1, s1 = self._rec(eng, arr, True)
+                q1 = len(re.sub(r"[\W_]", "", t1)) * (s1 - 0.6)
+                if t1 and s1 >= 0.7 and q1 > q:
+                    out, q = [t1], q1
         if src in CJK_LANGS:
             out = [_CJK_SPACE.sub("", ln) for ln in out]
         elif RAPID_GROUP.get(src) in ("eslav", "cyrillic"):

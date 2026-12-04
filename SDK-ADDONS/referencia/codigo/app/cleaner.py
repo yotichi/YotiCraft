@@ -115,10 +115,127 @@ def clean_text(img, box, others=(), poly=None, limit=None):
     """
     H, W = img.shape[:2]
     x, y, w, h = _norm_box(box, W, H)
-    res = _clean_bubble(img, x, y, w, h, others=others, poly=poly, limit=limit)
+    # letras claras sobre un recuadro oscuro: primero, porque el buscador de globos blancos podría tomar el papel
+    # blanco de alrededor como el globo y «borrar» el recuadro negro entero
+    res = None if poly else _clean_dark(img, x, y, w, h)
+    if res is None:
+        res = _clean_bubble(img, x, y, w, h, others=others, poly=poly, limit=limit)
+    if res is None and not poly:
+        res = _clean_light(img, x, y, w, h)
     if res is None:
         res = _clean_inpaint(img, x, y, w, h, poly=poly)
     return res
+
+
+def _char_height(text):
+    n, _lab, st, _ = cv2.connectedComponentsWithStats(text.astype(np.uint8), connectivity=8)
+    hs = st[1:, 3][st[1:, 4] >= 6] if n > 1 else []
+    return float(np.median(hs)) if len(hs) else 12.0
+
+
+def _smooth_fill(roi, mask, keep):
+    """El color de cada píxel de mask sale del promedio de lo que lo rodea (solo los píxeles de keep): sirve para
+    fondos lisos o con degradado suave, donde la reconstrucción con IA deja manchas."""
+    kf = keep.astype(np.float32)
+    k = 9
+    for _ in range(6):
+        num = cv2.blur(roi.astype(np.float32) * kf[..., None], (k, k))
+        den = cv2.blur(kf, (k, k))[..., None]
+        if (den[mask == 1] > 1e-3).all():
+            break
+        k = k * 2 + 1
+    return np.clip(cv2.GaussianBlur(num / np.maximum(den, 1e-3), (0, 0), 2.0), 0, 255).astype(np.uint8)
+
+
+def _erase_with_glow(roi, gray, text, region):
+    """Borra las letras y el brillo o contorno que las rodea (manhwa: letra negra con halo blanco ancho). El fondo
+    se estima con lo que está lejos de las letras; se tapa todo lo cercano que no se parece a ese fondo.
+    Devuelve (imagen, máscara de lo tapado)."""
+    D = max(5.0, 0.8 * _char_height(text))
+    dist = cv2.distanceTransform((1 - text).astype(np.uint8), cv2.DIST_L2, 3)
+    far = (dist > D) & (region == 1)
+    if far.sum() < 30:
+        far = (dist > D * 0.6) & (region == 1)
+    if far.sum() >= 30:  # sin lo oscuro (borde del globo, dibujo): el fondo es lo claro que rodea a la letra
+        fv = gray[far]
+        far &= gray >= np.percentile(fv, 20) - 10
+    if far.sum() < 30:
+        return None, None
+    near = (dist <= D) & (region == 1)
+    bg = _smooth_fill(roi, near | (text == 1), far)
+    bgg = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY).astype(np.int16)
+    off = np.abs(gray.astype(np.int16) - bgg) > 4
+    mask = ((text == 1) | (near & off)).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) & region
+    mask = cv2.dilate(mask, np.ones((3, 3), np.uint8)) & region
+    out = roi.copy()
+    soft = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 1.0)[..., None]
+    out[:] = (out * (1 - soft) + bg * soft).astype(np.uint8)
+    out[mask == 1] = bg[mask == 1]
+    return out, mask
+
+
+def _clean_light(img, x, y, w, h):
+    """Letras oscuras sobre un fondo claro y parejo que no es un globo blanco limpio (globo translúcido sobre el
+    dibujo, degradado), muchas veces con un brillo blanco alrededor de cada letra. Se tapan las letras y el brillo
+    con el color de alrededor. None si el fondo tiene dibujo (eso lo reconstruye la IA)."""
+    H, W = img.shape[:2]
+    pad = int(0.15 * max(w, h)) + 8
+    X0, Y0, X1, Y1 = max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad)
+    roi = img[Y0:Y1, X0:X1]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    k = min(51, max(9, (min(w, h) // 3) | 1))
+    bgm = cv2.medianBlur(gray, k)
+    box = np.zeros(gray.shape, np.uint8)
+    box[y - Y0:y - Y0 + h, x - X0:x - X0 + w] = 1
+    text = ((cv2.absdiff(gray, bgm) > 40) & (gray < bgm)).astype(np.uint8) & box
+    if text.sum() < 15:
+        return None
+    D = 0.8 * _char_height(text)
+    dist = cv2.distanceTransform((1 - text).astype(np.uint8), cv2.DIST_L2, 3)
+    ring = (dist > D) & (dist <= D + 10)
+    rv = gray[ring]
+    if len(rv) < 30 or float(rv.mean()) < 150 or float(rv.std()) > 22:
+        return None
+    light = cv2.dilate((gray > 140).astype(np.uint8), np.ones((3, 3), np.uint8))  # sin el dibujo oscuro de alrededor
+    out, mask = _erase_with_glow(roi, gray, text, (light | cv2.dilate(text, np.ones((5, 5), np.uint8))).astype(np.uint8))
+    if out is None:
+        return None
+    return {"patch": _crop_patch(out, mask, X0, Y0), "layout": (x, y, w, h), "shape": None, "method": "light"}
+
+
+def _clean_dark(img, x, y, w, h):
+    """Letras claras sobre un recuadro o globo oscuro y liso (muy común en manhwa: negro con letras blancas y un
+    brillo alrededor). Reconstruir con IA deja la sombra de las letras; aquí se pinta encima el color del recuadro,
+    tapando también el brillo. None si alrededor del texto no es un fondo oscuro parejo."""
+    H, W = img.shape[:2]
+    pad = max(4, int(0.06 * min(w, h)))
+    X0, Y0, X1, Y1 = max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad)
+    roi = img[Y0:Y1, X0:X1]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    ring = np.ones(gray.shape, bool)
+    ring[pad:-pad or None, pad:-pad or None] = False
+    if ring.sum() < 20:
+        return None
+    rv = gray[ring]
+    if (rv < 70).mean() < 0.85:  # el borde de la zona no es oscuro: no es un recuadro negro
+        return None
+    dark = gray < 70
+    if dark.mean() < 0.45 or float(gray[dark].std()) > 18:  # poco fondo, o fondo con textura (no es liso)
+        return None
+    base = np.median(roi[dark], axis=0).astype(np.uint8)
+    med = float(np.median(gray[dark]))
+    mask = (gray > med + 22).astype(np.uint8)  # las letras y su brillo
+    if mask.sum() < 10:
+        return None
+    grow = max(2, int(0.05 * min(w, h)))
+    mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
+    out = roi.copy()
+    soft = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 1.2)[..., None]
+    out[:] = (out * (1 - soft) + base[None, None, :] * soft).astype(np.uint8)
+    out[mask == 1] = base
+    return {"patch": _crop_patch(out, cv2.dilate(mask, np.ones((3, 3), np.uint8)), X0, Y0), "layout": (x, y, w, h),
+            "shape": None, "method": "dark", "fg": "#ffffff"}
 
 
 def _crop_patch(roi_out, mask, X0, Y0):
@@ -445,8 +562,21 @@ def _clean_bubble(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=
     # reconstruye con lo que lo rodea.
     text = core | near
     color = np.median(roi[comp == 1], axis=0)
+    # restos claros del borde de la letra (antialias) que no llegan al umbral: lo pegado a la letra que no es
+    # del color del globo también se tapa
+    med = int(np.median(gray[comp == 1]))
+    rr = int(max(2, 0.3 * _char_height(text)))
+    halo = cv2.dilate(text, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rr + 1, 2 * rr + 1)))
+    text = text | (halo & safe & (np.abs(gray.astype(np.int16) - med) > 2).astype(np.uint8))
     out = roi.copy()
     out[text == 1] = color.astype(np.uint8)
+    # Letra con brillo o contorno blanco ancho, o globo translúcido/degradado: un solo color deja la forma de las
+    # letras dibujada. Ahí se tapan letras y brillo con el color de alrededor (ver _erase_with_glow).
+    glow = (cv2.dilate(text, np.ones((5, 5), np.uint8)) & safe & (gray > float(np.median(gray[comp == 1])) + 6)).sum()
+    if glow > 0.15 * max(1, int(text.sum())):
+        o2, m2 = _erase_with_glow(roi, gray, text, safe & (gray > med - 40).astype(np.uint8) | text)
+        if o2 is not None:
+            out, text = o2, (m2 | text).astype(np.uint8)
     # se mira solo el borde inmediato de la letra: si el dibujo deja un halo blanco alrededor del texto
     # (lo normal), se pinta blanco aunque haya dibujo unos píxeles más allá
     ring = (cv2.dilate(text, np.ones((7, 7), np.uint8)) == 1) & (cv2.dilate(text, np.ones((3, 3), np.uint8)) == 0)

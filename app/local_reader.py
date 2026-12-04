@@ -669,6 +669,8 @@ def _line_art(img, box):
     if g.size == 0:
         return False
     ink = (g < 120).astype(np.uint8)
+    if ink.mean() > 0.55:  # recuadro oscuro con letras claras: los trazos son lo claro (el fondo negro no es una raya)
+        ink = (g > 135).astype(np.uint8)
     n, lab, st, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
     tot = int(st[1:, 4].sum()) if n > 1 else 0
     if tot < 20:
@@ -790,6 +792,26 @@ def google_batch(texts, src, tgt):
     return res
 
 
+UNREAD_CONF = 0.85  # detector seguro: si el OCR no lee nada, el texto se marca como «no se pudo leer»
+_REFUSAL = re.compile(r"(?i)\b(image|picture|text)\b.*\b(blurr?y|unclear|illegible|not visible|cannot|can't|unable|no text)\b"
+                      r"|\b(cannot|can't|unable to)\b.*\b(read|see|identify|recogni[sz]e)\b|^(sorry|i'm sorry|lo siento)\b")
+_ANY_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u1100-\u11ff\u3130-\u318f\uff66-\uff9f]")
+
+
+def _hallucinated(text, src, conf):
+    """¿Lo leído no es texto de la obra? La respuesta de un modelo de visión que no ve nada («The image is too blurry
+    to read…») o, en una obra en japonés, chino o coreano, algo sin ninguna letra de ese alfabeto que el detector casi
+    no veía (restos del dibujo: «K - + > 1 X 1», «0 | . . . L»)."""
+    if _REFUSAL.search(text):
+        return True
+    if src in ("ja", "zh", "zh-Hant", "ko") and not _ANY_CJK.search(text):
+        return conf < UNREAD_CONF or not _real_words(text)
+    return False
+
+
+_KANA_HANZI = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]")  # japonés y chino, sin el hangul
+
+
 def read_page(path, opts, cfg, status=lambda s: None, translate=True):
     """Devuelve [{box, kind, orig, text}] como llm.translate_page, pero detectando y leyendo en local.
     Con translate=False solo detecta y lee (para traducir varias páginas juntas)."""
@@ -843,6 +865,16 @@ def read_page(path, opts, cfg, status=lambda s: None, translate=True):
                              min(W, int(x + w) + pad), min(H, int(y + h) + pad)))
             box = [x, y, w, h]
         text = read_block(crop, src, cfg).strip()
+        if text and _hallucinated(text, src, _c):
+            log.info("Descartado (no es texto del idioma de la obra): %s", text[:60])
+            if bt is not None:
+                seen.pop(bubble_id, None)
+            text = ""
+        if not text and _c >= (UNREAD_CONF if bt is not None else 0.92) and 0.01 * H < y and y + h < 0.99 * H:
+            # el detector está seguro de que hay texto en un globo, pero el OCR no lo pudo leer: se marca (sin borrar
+            # nada) para que se vea y se lea a mano con «Leer zona» o se escriba
+            items.append({"box": [x, y, w, h], "kind": "bubble", "orig": "", "unread": True})
+            continue
         if text and _c < LOW_CONF and not _real_words(text):
             if bt is not None:
                 seen.pop(bubble_id, None)  # otro bloque más seguro del mismo globo todavía puede leerlo
@@ -855,9 +887,10 @@ def read_page(path, opts, cfg, status=lambda s: None, translate=True):
                     log.info("Onomatopeya omitida: %s", text)
                     continue
                 kind = "sfx"
-            elif src not in ocr.CJK_LANGS and ocr.CJK.search(text):
+            elif src not in ocr.CJK_LANGS and (_KANA_HANZI if src == "ko" else ocr.CJK).search(text):
                 # obra en inglés (u otro idioma) con japonés/chino/coreano: es una onomatopeya o el logo del
-                # original (モミ… GROPE, の友先輩は 夢オチ), no diálogo
+                # original (モミ… GROPE, の友先輩は 夢オチ), no diálogo. En una obra coreana el hangul es el
+                # diálogo: ahí solo cuenta como «del original» el japonés o el chino
                 if not opts.get("sfx"):
                     log.info("Onomatopeya o logo del original omitido: %s", text)
                     continue
@@ -866,9 +899,12 @@ def read_page(path, opts, cfg, status=lambda s: None, translate=True):
     log.info("OCR de %d bloques listo en %.1f s", len(items), time.time() - t0)
     if not translate:
         return items
-    trans = translate_texts(cfg, [it["orig"] for it in items], opts)
-    for it, t in zip(items, trans):
+    todo = [it for it in items if it["orig"]]  # los «no se pudo leer» no se traducen
+    trans = translate_texts(cfg, [it["orig"] for it in todo], opts) if todo else []
+    for it, t in zip(todo, trans):
         it["text"] = t
+    for it in items:
+        it.setdefault("text", "")
     return items
 
 
