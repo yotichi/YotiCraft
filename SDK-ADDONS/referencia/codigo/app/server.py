@@ -2026,6 +2026,8 @@ def read_region(pid: str, body: dict = Body(...)):
         box, shape = [x, y, w, h], None
     out = {"id": bid, "kind": kind, "orig": orig, "text": text, "src": [x, y, w, h], "box": box,
            "patch": c["patch"], "shape": shape, "shapeAt": box[:2], "method": c["method"], "added": True}
+    if c.get("fg"):  # recuadro oscuro: la letra va en el color de la original
+        out["color"] = c["fg"]
     if rot:
         out["rot"] = round(rot, 1)
     return {"bubble": out}

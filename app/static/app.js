@@ -3507,6 +3507,7 @@ function pageProps(box, p) {
     <div class="sec"><div class="sec-h">Acciones</div>
     <button class="primary big" id="ppTr">${np ? `Traducir los ${np} textos detectados` : "Traducir esta página"}</button>
     <button class="big" id="ppDet">Detectar textos (sin traducir)</button>
+    ${p.state.bubbles.some(isUnread) ? `<button class="big" id="ppUnread" title="El detector vio texto en estas cajas pero el OCR no lo leyó: se leen con el lector de «Leer zona» (${prefs.reader === "ocr" ? "OCR local" : "IA"})">${p.state.bubbles.filter(isUnread).length === 1 ? "Leer la caja vacía" : `Leer las ${p.state.bubbles.filter(isUnread).length} cajas vacías`}</button>` : ""}
     <div class="btns"><button id="ppOrig" title="Atajo: C">${S.showOrig ? "Ver traducción" : "Ver original"}</button><button id="ppExp">Exportar PNG</button>
     <button id="ppText">+ Texto</button><button id="ppBox">+ Caja</button></div></div>
     <div class="sec"><div class="sec-h">Tamaño de texto</div>
@@ -3528,6 +3529,7 @@ function pageProps(box, p) {
   $("#ppClean").onclick = () => cleanDetectedPage();
   $("#ppCleanAll").onclick = () => cleanDetectedAll();
   $("#ppNorm").onclick = () => openNormSize("page");
+  if ($("#ppUnread")) $("#ppUnread").onclick = () => readUnread(unreadIn([p]));
 }
 
 async function cleanDetectedPage() {
@@ -3607,6 +3609,8 @@ function textProps(box, p, b) {
   const outline = b.outline || "auto";
   box.innerHTML = `
   <div class="sec"><div class="sec-h">Texto</div>
+    ${isUnread(b) ? `<p class="info">El detector vio texto aquí, pero el OCR no lo pudo leer.</p>
+      <button class="primary big" id="pReadBox" title="Lee esta caja con el lector de «Leer zona» (${prefs.reader === "ocr" ? "OCR local" : "IA"}) y la llena aquí mismo">Leer esta caja</button>` : ""}
     ${b.kind !== "manual" || b.orig ? `<div class="r" style="align-items:flex-start"><textarea class="orig" id="pOrig" rows="2" placeholder="Texto original (corrígelo si el OCR leyó mal)" title="Texto original: puedes corregirlo antes de traducir"></textarea>
       <button class="icon-btn" id="pRetr" title="Traducir este texto (usa el original de la izquierda)">↻</button></div>` : ""}
     <div class="txt rich" id="pText" spellcheck="false" data-ph="${isPending(b) ? "Sin traducir: pulsa ↻ o «Traducir página»" : "Escribe el texto (Intro = salto de línea manual)"}"></div>
@@ -3673,6 +3677,7 @@ function textProps(box, p, b) {
       free: b.tpoly ? " · el texto sigue la zona dibujada" : "",
       zones: b.tzones ? ` · el texto se reparte en ${b.tzones.length} zonas (con un salto de línea por zona, eliges qué va en cada una)` : "" }[textShapeMode(b)] || ""}</p>
   </div>`;
+  if ($("#pReadBox")) $("#pReadBox").onclick = () => readUnread([[p, b]]);
   const po = $("#pOrig");
   if (po) {
     po.value = b.orig || "";
@@ -4425,6 +4430,8 @@ async function runAll(detect) {
 }
 // después de detectar o traducir todo: si hay globos cortados entre páginas (manhwa), se avisa una vez
 async function cutHint() {
+  const nu = unreadIn(S.pages).length;
+  if (nu) toast(`Hay ${nu} caja(s) donde el OCR no pudo leer el texto. Para leerlas: Imagen → Leer las cajas vacías del capítulo.`, false, 9000);
   try {
     const r = await api("/api/cut_candidates");
     if (r.pairs.length) toast(`Hay ${r.pairs.length} globo(s) cortado(s) entre páginas. Para trabajarlos enteros: Imagen → Unir páginas.`, false, 8000);
@@ -4613,7 +4620,7 @@ async function readRegion(p, box, invert = false, poly = null) {
   try {
     const others = p.state.bubbles.filter((q) => q.kind !== "sfx" && q.mode !== "box" && (q.orig || q.text)).map((q) => q.src || q.box);
     const r = await api(`/api/pages/${p.id}/read_region`, { method: "POST", job: true, json: { box, poly, reader: prefs.reader || "ai", opts: langOpts(), translate: tr, others } });
-    const b = { ...r.bubble, show: true, mode: "text", size: null, outline: "auto", color: r.bubble.kind === "sfx" ? prefs.fg : "#000000" };
+    const b = { ...r.bubble, show: true, mode: "text", size: null, outline: "auto", color: r.bubble.color || (r.bubble.kind === "sfx" ? prefs.fg : "#000000") };
     if (b.patch) await loadImg(b.patch.url);
     p.state.bubbles.push(b);
     commit(p, b.kind === "sfx" ? "Leer onomatopeya" : "Leer zona");
@@ -4626,6 +4633,54 @@ async function readRegion(p, box, invert = false, poly = null) {
   S.reading = null;
   drawUI();
 }
+
+// ---------- cajas «no se pudo leer»: el detector vio texto pero el OCR no lo leyó ----------
+function isUnread(b) { return !!(b && b.method === "unread" && !(b.orig || "").trim() && !(b.text || "").trim()); }
+// lee cada caja vacía con el lector de «Leer zona» (IA u OCR) y la llena en su lugar: [[página, globo], …]
+async function readUnread(list) {
+  if (!list.length) return;
+  if (S.busy) return toast("Espera a que termine lo que se está haciendo.", true);
+  const tr = prefs.readTranslate !== false;
+  const touched = new Set();
+  let ok = 0, miss = 0, failed = false;
+  jobStart("la lectura de las cajas vacías");
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const [p, b] = list[i];
+      jobCheck();
+      status(`${prefs.reader === "ocr" ? "Leyendo con el OCR" : "La IA está leyendo"} la caja ${i + 1}/${list.length}…`, true);
+      S.reading = b.src || b.box;
+      drawUI();
+      try {
+        const others = p.state.bubbles.filter((q) => q !== b && q.kind !== "sfx" && q.mode !== "box" && (q.orig || q.text)).map((q) => q.src || q.box);
+        const r = await api(`/api/pages/${p.id}/read_region`, { method: "POST", job: true, json: { box: (b.src || b.box).map(Math.round), reader: prefs.reader || "ai", opts: langOpts(), translate: tr, others } });
+        const k = p.state.bubbles.indexOf(b);
+        if (k < 0) continue;
+        if (!touched.has(p)) { hist(p); touched.add(p); }
+        const nb = { ...r.bubble, show: true, mode: "text", size: null, outline: "auto", color: r.bubble.color || (r.bubble.kind === "sfx" ? prefs.fg : "#000000") };
+        delete nb.added;
+        if (nb.patch) await loadImg(nb.patch.url);
+        p.state.bubbles[k] = nb;
+        ok++;
+      } catch (e) {
+        if (isCancel(e) || !/No se encontró texto/.test(e.message)) throw e;  // otro error (sin key, sin lector): se para y se avisa
+        miss++;
+      }
+    }
+  } catch (e) { failed = true; if (!isCancel(e)) toast(e.message, true); }
+  jobEnd();
+  S.reading = null;
+  for (const p of touched) {
+    commit(p, "Leer cajas vacías");
+    if (!tr && p.state.bubbles.some(isPending)) p.status = "detected";
+    persist(p, 0);
+  }
+  buildPageList(); render2(); refreshPanels(); drawUI();
+  status("");
+  if (failed && !ok) return;
+  toast(`${ok} caja(s) leída(s)${miss ? `; en ${miss} no se encontró texto (quedan vacías: escríbelo a mano o bórralas)` : ""}.` + (ok && !tr ? " Quedan esperando a «Traducir detectados»." : ""), !ok && miss > 0, 7000);
+}
+function unreadIn(pages) { const out = []; for (const p of pages) for (const b of (p.state && p.state.bubbles) || []) if (isUnread(b)) out.push([p, b]); return out; }
 
 // ---------- exportar ----------
 async function exportPage(fmt = "png") {
@@ -6665,6 +6720,7 @@ const MENUS = [
     ["Textos del capítulo (copiar originales / pegar traducciones)…", "", openTexts, () => S.pages.length > 0],
     ["Normalizar tamaño de texto…", "", () => openNormSize(), hasPage],
     ["Unir páginas (globos cortados entre páginas)…", "", () => openCutDlg(), () => S.pages.length > 1],
+    ["Leer las cajas vacías del capítulo", "", () => { const l = unreadIn(S.pages); if (confirm(`¿Leer las ${l.length} cajas que el OCR no pudo leer, con ${prefs.reader === "ocr" ? "el OCR local" : "la IA"}?`)) readUnread(l); }, () => unreadIn(S.pages).length > 0],
     ["Separar la página unida", "", () => splitPage(curPage()), () => !!(curPage() && isMerged(curPage()))],
     ["Omitir esta página al traducir", "", () => toggleSkip(curPage()), hasPage, () => !!(curPage() && curPage().skip)],
     "-",

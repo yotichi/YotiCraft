@@ -174,6 +174,32 @@ def merge_detections(new, old, frac=0.3):
     return list(new) + extra
 
 
+def merge_overlapping(boxes, frac=0.35):
+    """Junta las cajas que se pisan bastante (la parte común es al menos `frac` de la más chica): el detector a
+    veces da dos cajas para un mismo texto (una con la primera línea y un pedazo de la segunda, otra con la
+    segunda), y leer cada una por separado repite palabras y corta otras («그리고 잡아당기지» + «잡아당기지마세요»)."""
+    boxes = [list(b) for b in boxes]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, b = boxes[i], boxes[j]
+                ix = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+                iy = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+                if ix <= 0 or iy <= 0 or ix * iy < frac * min(a[2] * a[3], b[2] * b[3]):
+                    continue
+                x0, y0 = min(a[0], b[0]), min(a[1], b[1])
+                x1, y1 = max(a[0] + a[2], b[0] + b[2]), max(a[1] + a[3], b[1] + b[3])
+                boxes[i] = [x0, y0, x1 - x0, y1 - y0, max(a[4], b[4]), *a[5:]]
+                del boxes[j]
+                changed = True
+                break
+            if changed:
+                break
+    return [tuple(b) for b in boxes]
+
+
 def drop_contained(boxes, frac=0.8):
     """Quita las cajas que están casi enteras dentro de otra más grande (el detector a veces repite)."""
     boxes = sorted(boxes, key=lambda b: b[2] * b[3], reverse=True)
@@ -829,6 +855,7 @@ def read_page(path, opts, cfg, status=lambda s: None, translate=True):
             _bubbles.load(status)
             new, _globos = _bubbles.detect(img)
             boxes = merge_detections(new, [b for b in boxes if not _line_art(img, b)])
+            boxes = merge_overlapping(boxes)
         except Exception as e:
             _bubbles.failed = time.time()  # se reintenta en 10 minutos
             log.warning("Detector de globos no disponible (%s): se usa solo el anterior", e)

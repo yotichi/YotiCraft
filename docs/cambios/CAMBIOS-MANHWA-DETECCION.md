@@ -32,11 +32,31 @@ Son las correcciones a partir de los fallos de «The Demon King's Friend», cap.
 
 En un capítulo de manga japonés de prueba (131 textos) siguen saliendo igual, revisados a la vista: 121 por globo, 5 por fondo claro y 5 reconstruidos.
 
+## Cajas «no se pudo leer»
+
+Antes, una caja que el OCR no leyó quedaba vacía. Si se usaba «Leer zona» encima, se creaba otra caja aparte y la vacía seguía ahí. Ahora hay tres formas de leerlas:
+
+- **Una caja:** al elegirla, Propiedades muestra **Leer esta caja**. La lee con el lector de «Leer zona», sea la IA o el OCR, y la llena en su lugar sin crear otra. Usa la casilla «Traducir al leer» de esa herramienta.
+- **Las de la página:** en Acciones aparece **Leer las N cajas vacías**.
+- **Las del capítulo:** **Imagen → Leer las cajas vacías del capítulo**.
+
+Al terminar «Detectar todo» o «Traducir todo», un aviso dice cuántas hay.
+
+Cada caja leída se borra como cualquier texto. En un recuadro negro, la letra queda en blanco. Si en una caja no se encuentra texto, sigue vacía y el aviso lo dice. Si falla algo más, como no tener key o no tener el lector instalado, la lectura se detiene y se muestra el error.
+
+## Texto que cruza el borde del globo (p. 023)
+
+En la p. 023, «그리고 / 잡아당기지 마세요.» es una nota a mano de dos líneas que cruza el borde del globo. Fallaban tres cosas:
+
+- **Dos cajas para un mismo texto.** El detector de globos dio una caja con «그리고» y medio renglón de abajo, y otra con el renglón de abajo. Cada una se leyó por separado: «그리고 잡아당기지» + «잡아당기지마세요», con palabras repetidas y cortadas. Ahora las cajas que se pisan (la parte común es al menos el 35 % de la más chica) se juntan antes de leer, y queda «그리고 잡아당기지마세요».
+- **El borde del globo se borraba con las letras.** Al borrar, el borde ahora se reconoce como una raya larga (se sale de la caja del texto) y se deja.
+- **El pedazo de borde que pasaba entre las letras.** Ese pedazo no se distingue de ellas y se borraba. Ahora se vuelve a dibujar con una curva ajustada a los dos extremos que se ven, con el grosor y el color del borde. Esto solo pasa con rayas finas que forman una misma curva, donde se borraron letras y donde antes había algo oscuro.
+
 ## Archivos
 
-- `app/local_reader.py`: `_line_art` (recuadro oscuro), `_hallucinated`, textos «no se pudo leer».
+- `app/local_reader.py`: `_line_art` (recuadro oscuro), `_hallucinated`, textos «no se pudo leer», `merge_overlapping`.
 - `app/ocr.py`: lectura entera de una sola línea en RapidOCR.
-- `app/cleaner.py`: `_clean_dark`, `_clean_light`, `_erase_with_glow`, `_smooth_fill`, el brillo en `_clean_bubble`.
+- `app/cleaner.py`: `_clean_dark`, `_clean_light`, `_erase_with_glow`, `_smooth_fill`, el brillo en `_clean_bubble`, `_long_lines` y `_outline_gaps` (borde del globo que cruza el texto).
 - `app/server.py`: `_num` y `_shift_rect` (numpy), `_read_parts` con ventanas en los cortes, `_seam_has_bubble`, `cut_candidates?scan=1`, textos sin leer en `_build_bubbles`, color de la letra en recuadros oscuros.
 - `app/static/app.js` y `index.html`: botón «Buscar en las imágenes»; los textos de recuadros oscuros salen en blanco.
 - `idiomas/en.json`: textos en inglés.

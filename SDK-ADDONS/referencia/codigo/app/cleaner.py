@@ -175,10 +175,27 @@ def _erase_with_glow(roi, gray, text, region):
     return out, mask
 
 
+def _long_lines(dark, box):
+    """De las manchas oscuras, las que son rayas que pasan por la zona (el borde de un globo que el texto cruza, una
+    línea de la viñeta): las que llegan al borde del recorte o se salen bastante de la caja del texto."""
+    n, lab, st, _ = cv2.connectedComponentsWithStats(dark.astype(np.uint8), connectivity=8)
+    bx0, by0, bw, bh = box
+    Hh, Ww = dark.shape
+    keep = np.zeros(n, bool)
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        out = max(bx0 - x, by0 - y, x + w - (bx0 + bw), y + h - (by0 + bh), 0)
+        edge = x == 0 or y == 0 or x + w >= Ww or y + h >= Hh
+        if out > 0.25 * min(bw, bh) or (edge and out > 4):
+            keep[i] = True
+    return keep[lab]
+
+
 def _clean_light(img, x, y, w, h):
     """Letras oscuras sobre un fondo claro y parejo que no es un globo blanco limpio (globo translúcido sobre el
-    dibujo, degradado), muchas veces con un brillo blanco alrededor de cada letra. Se tapan las letras y el brillo
-    con el color de alrededor. None si el fondo tiene dibujo (eso lo reconstruye la IA)."""
+    dibujo, degradado, o texto fuera del globo o cruzando su borde), muchas veces con un brillo blanco alrededor
+    de cada letra. Se tapan las letras y el brillo con el color de alrededor; las rayas que pasan por ahí (el borde
+    del globo) se dejan. None si el fondo tiene dibujo (eso lo reconstruye la IA)."""
     H, W = img.shape[:2]
     pad = int(0.15 * max(w, h)) + 8
     X0, Y0, X1, Y1 = max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad)
@@ -188,20 +205,90 @@ def _clean_light(img, x, y, w, h):
     bgm = cv2.medianBlur(gray, k)
     box = np.zeros(gray.shape, np.uint8)
     box[y - Y0:y - Y0 + h, x - X0:x - X0 + w] = 1
-    text = ((cv2.absdiff(gray, bgm) > 40) & (gray < bgm)).astype(np.uint8) & box
+    dark = (cv2.absdiff(gray, bgm) > 40) & (gray < bgm)
+    lines = _long_lines(dark | (gray < 140), (x - X0, y - Y0, w, h))
+    text = (dark & ~lines).astype(np.uint8) & box
     if text.sum() < 15:
         return None
     D = 0.8 * _char_height(text)
     dist = cv2.distanceTransform((1 - text).astype(np.uint8), cv2.DIST_L2, 3)
-    ring = (dist > D) & (dist <= D + 10)
+    nolines = cv2.dilate(lines.astype(np.uint8), np.ones((5, 5), np.uint8)) == 0
+    ring = (dist > D) & (dist <= D + 10) & nolines
     rv = gray[ring]
     if len(rv) < 30 or float(rv.mean()) < 150 or float(rv.std()) > 22:
         return None
     light = cv2.dilate((gray > 140).astype(np.uint8), np.ones((3, 3), np.uint8))  # sin el dibujo oscuro de alrededor
-    out, mask = _erase_with_glow(roi, gray, text, (light | cv2.dilate(text, np.ones((5, 5), np.uint8))).astype(np.uint8))
+    region = (light | cv2.dilate(text, np.ones((5, 5), np.uint8))).astype(np.uint8) & nolines.astype(np.uint8)
+    out, mask = _erase_with_glow(roi, gray, text, region)
     if out is None:
         return None
+    # el pedazo de borde de globo que pasaba entre las letras se borró con ellas: se vuelve a dibujar
+    for curve, thick, color in _outline_gaps(lines, roi, (x - X0, y - Y0, w, h)):
+        pc = curve.reshape(-1, 2)
+        ok = (pc[:, 0] >= 0) & (pc[:, 1] >= 0) & (pc[:, 0] < mask.shape[1]) & (pc[:, 1] < mask.shape[0])
+        # solo si ahí se borró algo (letras encima) y en la imagen original por ahí pasaba algo oscuro (el borde)
+        if ok.sum() and mask[pc[ok, 1], pc[ok, 0]].mean() >= 0.5 and (cv2.erode(gray, np.ones((5, 5), np.uint8))[pc[ok, 1], pc[ok, 0]] < 140).mean() >= 0.5:
+            cv2.polylines(out, [curve], False, color, thick, cv2.LINE_AA)
+            cv2.polylines(mask, [curve], False, 1, thick + 2)
     return {"patch": _crop_patch(out, mask, X0, Y0), "layout": (x, y, w, h), "shape": None, "method": "light"}
+
+
+def _outline_gaps(lines, roi, box):
+    """Donde el texto cruza el borde del globo, ese pedazo de borde queda pegado a las letras y se borra con ellas.
+    Devuelve las curvas para volver a dibujarlo: ajustadas a los pedazos de borde que se ven a cada lado, con su
+    grosor y su color. [(puntos, grosor, color)]"""
+    res = []
+    n, lab, st, _ = cv2.connectedComponentsWithStats(lines.astype(np.uint8), connectivity=8)
+    if n < 3:
+        return res
+    bx, by, bw, bh = box
+    m = 10
+    near = np.zeros(lines.shape, bool)
+    near[max(0, by - m):by + bh + m, max(0, bx - m):bx + bw + m] = True
+    dist = cv2.distanceTransform(lines.astype(np.uint8), cv2.DIST_L2, 3)
+    pts = []
+    for i in range(1, n):
+        # solo rayas finas (el borde de un globo), no manchas de dibujo o fondos oscuros
+        if st[i, 4] > 6 * max(st[i, 2], st[i, 3]) or float(dist[lab == i].max()) > 4:
+            continue
+        ys, xs = np.nonzero((lab == i) & near)
+        if len(xs) >= 5:
+            pts.append(np.stack([xs, ys], 1).astype(np.float32))
+    if len(pts) < 2:
+        return res
+    thick = max(1, int(round(2 * float(np.median(dist[lines])))))
+    color = tuple(int(v) for v in np.median(roi[lines], axis=0))
+    lim = 0.8 * max(bw, bh)
+    used = set()
+    for a in range(len(pts)):
+        for b in range(a + 1, len(pts)):
+            if a in used or b in used:
+                continue
+            A, B = pts[a][:: max(1, len(pts[a]) // 400)], pts[b][:: max(1, len(pts[b]) // 400)]
+            d = np.sqrt(((A[:, None, :] - B[None, :, :]) ** 2).sum(-1))
+            i, j = np.unravel_index(np.argmin(d), d.shape)
+            if not (3 < d[i, j] < lim):
+                continue
+            p, q = A[i], B[j]
+            R = max(25.0, 0.6 * float(d[i, j]))
+            P = np.concatenate([pts[a][np.linalg.norm(pts[a] - p, axis=1) < R],
+                                pts[b][np.linalg.norm(pts[b] - q, axis=1) < R]])
+            c = P.mean(0)
+            _u, _s, vt = np.linalg.svd(P - c, full_matrices=False)
+            ax, nv = vt[0], vt[1]
+            U, V = (P - c) @ ax, (P - c) @ nv
+            try:
+                co = np.polyfit(U, V, 2)
+            except (np.linalg.LinAlgError, ValueError):
+                continue
+            if float(np.sqrt(np.mean((np.polyval(co, U) - V) ** 2))) > 2.5:  # los pedazos no son una misma curva
+                continue
+            u0, u1 = sorted([float((p - c) @ ax), float((q - c) @ ax)])
+            us = np.linspace(u0 - 1, u1 + 1, max(8, int(u1 - u0) + 1))
+            curve = c + np.outer(us, ax) + np.outer(np.polyval(co, us), nv)
+            res.append((curve.round().astype(np.int32).reshape(-1, 1, 2), thick, color))
+            used |= {a, b}
+    return res
 
 
 def _clean_dark(img, x, y, w, h):
