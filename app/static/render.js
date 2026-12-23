@@ -27,6 +27,7 @@ async function preload(page) {
   const st = page.state;
   const urls = [page.url, ...st.bubbles.flatMap((b) => bPatches(b).map((q) => q.url)),
     ...st.bubbles.filter((b) => b.tmask && b.tmask.url).map((b) => b.tmask.url),
+    ...st.bubbles.filter((b) => b.img && b.img.url).map((b) => b.img.url),
     ...(st.strokes || []).filter((s) => s.type === "patch").map((s) => s.url),
     ...(st.strokes || []).flatMap((s) => (s.engine === 2 ? brushUrls(s.b) : []))];
   await Promise.all(urls.map((u) => loadImg(u).catch(() => null)));
@@ -87,13 +88,24 @@ function wrapWords(ctx, words, maxW, breakLong) {
   };
   for (const w of words) {
     if (breakLong && ctx.measureText(w).width > maxW) {
-      let chunk = "";
-      for (const ch of w) {
-        if (ctx.measureText(chunk + ch + "-").width > maxW && chunk) {
-          push(chunk + "-"); lines.push(line); line = ""; chunk = ch;
-        } else chunk += ch;
+      let rest = w;
+      while (ctx.measureText(rest).width > maxW) {
+        const cs = [...rest];
+        // primero en un guion que la palabra ya tenga («Tachibana-san» → «Tachibana-» / «san»), sin agregar otro
+        let cut = 0, own = 0, pre = "";
+        for (let i = 0; i < cs.length - 1; i++) {
+          pre += cs[i];
+          if (cs[i] === "-" && /[\p{L}\p{N}]/u.test(cs[i + 1]) && /[\p{L}\p{N}]/u.test(pre) && ctx.measureText(pre).width <= maxW) own = i + 1;
+          // si no, donde quepa, con un guion nuevo (nunca pegado a otro)
+          if (cs[i] !== "-" && cs[i + 1] !== "-" && ctx.measureText(pre + "-").width <= maxW) cut = i + 1;
+        }
+        const n = own || cut || 1, part = cs.slice(0, n).join("");
+        push(own || part.endsWith("-") || cs[n] === "-" ? part : part + "-");
+        lines.push(line); line = "";
+        rest = cs.slice(n).join("");
+        if (!rest) break;
       }
-      push(chunk);
+      if (rest) push(rest);
     } else push(w);
   }
   if (line) lines.push(line);
@@ -783,7 +795,19 @@ function drawText(ctx, b) {
   if (ghost) { ctx.globalAlpha = 0.28; ctx.drawImage(maskTmp2, 0, 0); }
   ctx.restore();
 }
+// marca de agua: una caja con imagen (b.img: {url, w, h, crop: [x0, y0, x1, y1] de 0 a 1}). Va encima de todo
+function drawMark(ctx, b) {
+  const im = imgNow(b.img.url);
+  if (!im) { loadImg(b.img.url).then(() => onImageLoaded()).catch(() => {}); return false; }
+  const [c0, c1, c2, c3] = b.img.crop || [0, 0, 1, 1], W = im.naturalWidth || im.width, H = im.naturalHeight || im.height;
+  withRotation(ctx, b, () => {
+    ctx.globalAlpha *= (b.opacity ?? 100) / 100;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(im, c0 * W, c1 * H, Math.max(1, (c2 - c0) * W), Math.max(1, (c3 - c1) * H), ...b.box);
+  });
+}
 function drawTextRaw(ctx, b) {
+  if (b.img) return drawMark(ctx, b);
   const L = layoutText(ctx, b);
   if (!L) return;
   b._auto = L.size;
@@ -1171,6 +1195,7 @@ function drawStrokeOne(ctx, s, base, page) {
 }
 
 function drawBox(ctx, b) {
+  if (b.img) return drawText(ctx, b);  // marca de agua (drawText le aplica la máscara, si tiene)
   withRotation(ctx, b, () => {
     ctx.fillStyle = b.bg || "#ffffff";
     const [x, y, w, h] = b.box, p = b.boxPad ?? 6;
@@ -1280,7 +1305,7 @@ function render(ctx, page, opts = {}) {
       }
     }
     for (const b of st.bubbles) {
-      if (b.mode === "box" && shownIn(st, b)) drawBox(ctx, b);
+      if (b.mode === "box" && !b.img && shownIn(st, b)) drawBox(ctx, b);
     }
   }
   }
@@ -1296,6 +1321,7 @@ function render(ctx, page, opts = {}) {
   if (opts.noText || part === "below") return complete;
   tagPageWidth(page);
   for (const b of st.bubbles) if (shownIn(st, b) && b.text) drawText(ctx, b);
+  for (const b of st.bubbles) if (b.img && shownIn(st, b)) complete = drawText(ctx, b) !== false && complete;
   return complete;
 }
 
@@ -1554,7 +1580,7 @@ async function buildPsd(page) {
         const cv = mkCanvas(q.w, q.h); cv.getContext("2d").drawImage(im, 0, 0, q.w, q.h);
         clean.push({ name: "Borrado · " + ((b.orig || "").slice(0, 30) || "globo"), canvas: cv, left: q.x, top: q.y });
       }
-    } else if (b.mode === "box") {
+    } else if (b.mode === "box" && !b.img) {
       const cv = mkCanvas(W, H); drawBox(cv.getContext("2d"), b);
       clean.push({ name: b.name || "Caja", canvas: cv, left: 0, top: 0, hidden: !shownIn(st, b) });
     }
@@ -1566,7 +1592,10 @@ async function buildPsd(page) {
     for (const s of st.strokes.filter((q) => q.layer === l.id)) drawStroke(ctx, s, base, page);
     return { name: l.name, canvas: cv, left: 0, top: 0, opacity: (l.opacity ?? 100) / 100, hidden: l.show === false };
   });
-  const texts = psdGroups(st, st.bubbles, (b) => (b.text && b.text.trim() ? textLayer(page, b) : null));
+  const texts = psdGroups(st, st.bubbles, (b) => {
+    if (b.img) { const cv = mkCanvas(W, H); drawText(cv.getContext("2d"), b); return { name: b.name || "Marca de agua", canvas: cv, left: 0, top: 0, hidden: b.show === false }; }
+    return b.text && b.text.trim() ? textLayer(page, b) : null;
+  });
   const comp = mkCanvas(W, H); render(comp.getContext("2d"), page, {});
   const psd = {
     width: W, height: H, canvas: comp,

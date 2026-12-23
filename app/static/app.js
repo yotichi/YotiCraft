@@ -30,6 +30,9 @@ const S = {
 };
 
 // ---------- utilidades ----------
+// ?fondo=1: esta copia corre dentro de un marco invisible, preparando capítulos mientras se trabaja en la ventana (preparar.js)
+const BG = new URLSearchParams(location.search).get("fondo") === "1" && self !== top;
+if (BG) { S.project = new URLSearchParams(location.search).get("cap"); self.confirm = () => true; self.alert = () => {}; }
 const OCR_MISSING = /Windows no tiene el OCR de|Falta el lector de texto de/;
 function toast(msg, err = false, ms = 4500) {
   if (err && OCR_MISSING.test(msg) && typeof openOcr === "function") setTimeout(() => openOcr($("#srcLang").value, "error"), 0);
@@ -134,6 +137,7 @@ const ICON = {
   eyedrop: svg('<path d="M14.5 5.5l4 4"/><path d="M16 3.5a2 2 0 0 1 3 0l1.5 1.5a2 2 0 0 1 0 3L18 10.5 13.5 6z"/><path d="M13.5 8.5L5 17v2h2l8.5-8.5"/>'),
   hand: svg('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.3-3.2L3.5 13.3a1.5 1.5 0 0 1 2.4-1.7L8 14"/>'),
   zoom: svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M8 10.5h5M10.5 8v5"/>'),
+  crop: svg('<path d="M7 2v15h15"/><path d="M2 7h15v15"/>'),
   select: svg('<rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 2.5"/><path d="M13 13l7 3-3 1-1 3z"/>'),
   read: svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9 9h6M12 9v7"/>'),
   undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
@@ -156,6 +160,7 @@ const TOOLS = [
   { id: "magic", key: "e", name: "Borrar IA", tip: "Pinta lo que quieras borrar y la IA reconstruye el dibujo (LaMa en tu PC, o el motor que elijas)" },
   { id: "select", key: "s", name: "Seleccionar", tip: "Marcar una zona (rectángulo, elipse, lazo, puntos o varita) para copiarla, cortarla, borrarla o transformarla; sirve también sobre el fondo (Ctrl+R: rectángulo)" },
   { id: "eyedrop", key: "i", name: "Cuentagotas", tip: "Toma un color de la imagen (Alt: color de fondo)" },
+  { id: "crop", key: "", name: "Recortar", tip: "Recorta la página: arrastra los bordes para quitar los lados, o quita una franja de en medio y junta lo que queda" },
   { id: "transform", action: true, name: "Transformar", tip: "Mover, escalar y girar la capa de pintura elegida (Ctrl+T)" },
   "-",
   { id: "hand", key: "h", name: "Mano", tip: "Mover la vista (también: mantener Espacio)" },
@@ -202,8 +207,8 @@ function swapColors() { [prefs.fg, prefs.bg] = [prefs.bg, prefs.fg]; savePrefs()
 const PAINT_TOOLS = ["brush"];
 function setTool(id) {
   if (!toolById(id)) id = "move";
-  S.tool = id; prefs.tool = id; savePrefs();
-  S.poly = null;
+  S.tool = id; prefs.tool = id === "crop" ? "move" : id; savePrefs();
+  S.poly = null; S.crop = null;
   if ($("#brushMore")) $("#brushMore").hidden = true;
   if (typeof layoutMode === "function" && $(".tr-opts")) layoutMode();
   document.querySelectorAll(".tool").forEach((el) => el.classList.toggle("on", el.dataset.tool === id));
@@ -945,6 +950,20 @@ function buildToolOptions() {
   } else if (S.tool === "text") {
     o.innerHTML = `<label>Fuente <select id="optFont">${fontOptions(prefs.textFont)}</select></label>
       <label>Color <input type="color" id="optFg" value="${prefs.fg}"></label><span class="hint">Arrastra para crear el cuadro · clic en un texto para editarlo</span>`;
+  } else if (S.tool === "crop") {
+    const m = S.cropMode || "keep";
+    o.innerHTML = `<label>Recorte <select id="optCropMode"><option value="keep">Dejar solo el área</option>
+      <option value="cut_y">Quitar una franja a lo ancho (junta arriba y abajo)</option>
+      <option value="cut_x">Quitar una franja a lo alto (junta izquierda y derecha)</option></select></label>
+      <span id="cropInfo" class="crop-info" translate="no"></span>
+      <button id="optCropGo" class="primary" title="Aplicar el recorte a esta página (Intro)">Recortar</button>
+      <button id="optCropReset" title="Volver a empezar (Esc)">Reiniciar</button>
+      <span class="hint">${m === "keep" ? "Arrastra un borde o una esquina, o dibuja el área que quieres dejar" : "Arrastra para marcar la franja que se quita"} · lo rojo se quita</span>`;
+    $("#optCropMode").value = m;
+    $("#optCropMode").onchange = (e) => { S.cropMode = e.target.value; S.crop = null; buildToolOptions(); drawUI(); };
+    $("#optCropGo").onclick = () => cropApply();
+    $("#optCropReset").onclick = () => { S.crop = null; cropInfo(); drawUI(); };
+    cropInfo();
   } else if (S.tool === "read") {
     o.innerHTML = `<label>Leer con <select id="optReader"><option value="ai">IA con imagen (onomatopeyas y letras dibujadas)</option>
       <option value="ocr">OCR local (texto normal, sin gastar IA)</option></select></label>
@@ -1576,7 +1595,7 @@ function goHistory(i) {
   status(`Historial: ${h.list[i].label}`, false, 2500);
 }
 // mientras se edita un borrado, deshacer/rehacer (botones, gestos de dos y tres dedos) va trazo por trazo
-const undo = () => { if (S.zoneMulti && S.zoneFor) return zoneUndo(false); if (S.tf) return endTransform(false); if (S.pe) return peUndo(false); const p = curPage(); if (p) goHistory(hist(p).idx - 1); };
+const undo = () => { if (S.zoneMulti && S.zoneFor) return zoneUndo(false); if (S.tf) return endTransform(false); if (S.pe) return peUndo(false); const p = curPage(); if (!p) return; if (p.cropped && !hist(p).idx) return uncropPage(p); goHistory(hist(p).idx - 1); };
 const redo = () => { if (S.zoneMulti && S.zoneFor) return zoneUndo(true); if (S.pe) return peUndo(true); const p = curPage(); if (p) goHistory(hist(p).idx + 1); };
 
 // ---------- vista: zoom y desplazamiento ----------
@@ -1867,7 +1886,7 @@ function paintUI() {
   const cb0 = S.tool === "brush" && S.cloneSrc && S.cloneSrc.page === S.cur ? curBrush() : null;
   const dyn = !curOnEl && S.mouse && ["brush", "restore", "magic"].includes(S.tool) && !S.space && !S.ctrl
     || (!S.showOrig && ["move", "text", "box", "read"].includes(S.tool)) || (drag && (drag.rect || drag.lasso))
-    || !!S.pe || !!S.tf || !!S.zoneMulti || (S.poly && (polyTool() || S.poly.zoneFor)) || (S.stab && drag && drag.stroke) || (cb0 && cb0.smudge && cb0.smudge.engine === "clone");
+    || !!S.pe || !!S.tf || S.tool === "crop" || !!S.zoneMulti || (S.poly && (polyTool() || S.poly.zoneFor)) || (S.stab && drag && drag.stroke) || (cb0 && cb0.smudge && cb0.smudge.engine === "clone");
   let oxS = "";
   if (p && !dyn) {
     const sb0 = selBubble(p);
@@ -2006,6 +2025,7 @@ function paintUI() {
       ox.beginPath(); ox.arc(fx, fy, (S.coarse ? 9 : 6) * k, 0, 7); ox.stroke();  // aquí se cierra
     }
   }
+  if (S.tool === "crop") { cropDraw(p, k); return; }
   if (prefs.showNums && !S.showOrig) drawTrNums(p, k);
   if (S.pe && S.pe.p === p) drawPeUI(k);
   if (S.tf && S.tf.p === p) drawTfUI(k);
@@ -2184,6 +2204,7 @@ function cancelDrag() {
   const d = drag, p = curPage();
   drag = null;
   if (!d || !p) return;
+  if (d.crop) { if (S.crop) S.crop.rect = d.r0; cropInfo(); return; }
   if (d.smoother) d.smoother.cancel();
   if (d.air) clearInterval(d.air);
   S.stab = null;
@@ -2266,6 +2287,7 @@ vp.addEventListener("pointerdown", (e) => {
     if (e.shiftKey) { drag = { pe: true, peResize: true, sx: e.clientX, sy: e.clientY, at: [x, y], size0: prefs.peSize || 24 }; S.mouse = [x, y]; return; }
     drag = { pe: true, last: [x, y] }; peStrokeStart(); peStroke(x, y, x, y); return;
   }
+  if (S.tool === "crop") { e.preventDefault(); cropDown(p, x, y); return; }
   if (S.mergeFor) {  // «Unir con otro texto»: el toque elige el otro texto
     const hit = (prefs.showNums && trNumAt(p, x, y)) || hitBubble(p, x, y);
     if (hit && hit !== S.mergeFor && isTr(hit)) { e.preventDefault(); mergeTexts(p, S.mergeFor, hit); }
@@ -2290,7 +2312,7 @@ vp.addEventListener("pointerdown", (e) => {
   if (S.tool === "move") {
     const sb = selBubble(p);
     const h = sb && !sb.lock && hitHandle(sb, x, y);
-    const start = (b, hh) => ({ b, h: hh, x, y, ...scr, box: b.box.slice(), rot: b.rot || 0, rot0: b.rot, shape0: b.shape, at0: b.shapeAt });
+    const start = (b, hh) => ({ b, h: hh, x, y, ...scr, box: b.box.slice(), rot: b.rot || 0, rot0: b.rot, shape0: b.shape, at0: b.shapeAt, crop0: b.img && (b.img.crop || [0, 0, 1, 1]) });
     if (h) { drag = start(sb, h); return; }
     const hit = hitBubble(p, x, y), prevSel = S.sel;
     if (hit) {
@@ -2510,6 +2532,8 @@ vp.addEventListener("pointermove", (e) => {
   S.lastClient = [e.clientX, e.clientY];
   S.mouse = e.pointerType === "touch" && !(drag && drag.stroke) ? null : [x, y];
   $("#stPos").textContent = x >= 0 && y >= 0 && x <= p.w && y <= p.h ? `${Math.round(x)}, ${Math.round(y)} px` : "";
+  if (drag && drag.crop) { cropMove(p, x, y); return; }
+  if (S.tool === "crop" && !drag && !S.space) vp.style.cursor = cropCursor(p, x, y);
   if (drag && drag.tf) { tfMove(x, y, e); return; }
   if (S.tf && !drag) tfHover(x, y);
   if (drag && drag.peResize) {  // misma fórmula que el tamaño del pincel: medio ancho de pantalla = tamaño máximo
@@ -2611,10 +2635,23 @@ function resizeDrag(b, x, y) {
   const dx = cx1 - sx, dy = cy1 - sy;
   let L = -w0 / 2, R = w0 / 2, T = -h0 / 2, B = h0 / 2;
   const h = drag.h;
-  if (h.includes("w")) L += dx;
-  if (h.includes("e")) R += dx;
-  if (h.includes("n")) T += dy;
-  if (h.includes("s")) B += dy;
+  if (b.img && h.length === 2) {  // marca de agua: las esquinas cambian el tamaño sin deformarla
+    const f = Math.max(12 / Math.min(w0, h0), (w0 + (h.includes("w") ? -dx : dx)) / w0, (h0 + (h.includes("n") ? -dy : dy)) / h0);
+    if (h.includes("w")) L = R - w0 * f; else R = L + w0 * f;
+    if (h.includes("n")) T = B - h0 * f; else B = T + h0 * f;
+  } else if (b.img) {  // y los lados la cortan (o devuelven lo cortado)
+    const c = drag.crop0.slice(), fw = w0 / (c[2] - c[0]), fh = h0 / (c[3] - c[1]);
+    if (h === "w") { c[0] = clamp(c[0] + dx / fw, 0, c[2] - 10 / fw); L += (c[0] - drag.crop0[0]) * fw; }
+    if (h === "e") { c[2] = clamp(c[2] + dx / fw, c[0] + 10 / fw, 1); R += (c[2] - drag.crop0[2]) * fw; }
+    if (h === "n") { c[1] = clamp(c[1] + dy / fh, 0, c[3] - 10 / fh); T += (c[1] - drag.crop0[1]) * fh; }
+    if (h === "s") { c[3] = clamp(c[3] + dy / fh, c[1] + 10 / fh, 1); B += (c[3] - drag.crop0[3]) * fh; }
+    b.img = { ...b.img, crop: c };
+  } else {
+    if (h.includes("w")) L += dx;
+    if (h.includes("e")) R += dx;
+    if (h.includes("n")) T += dy;
+    if (h.includes("s")) B += dy;
+  }
   if (R - L < 10) { if (h.includes("w")) L = R - 10; else R = L + 10; }
   if (B - T < 10) { if (h.includes("n")) T = B - 10; else B = T + 10; }
   const [ccx, ccy] = rotPt(c0[0] + (L + R) / 2, c0[1] + (T + B) / 2, c0[0], c0[1], a);
@@ -2675,6 +2712,7 @@ vp.addEventListener("pointerup", (e) => {
     return;
   }
   if (d.tap || d.pe || d.tf) return;
+  if (d.crop) { cropUp(p, d); return; }
   if (d.resize) {
     if (!d.pending) { drawUI(); return; }
     // Mayús+clic sin arrastrar: línea recta desde el último punto pintado
@@ -2742,6 +2780,7 @@ vp.addEventListener("pointerup", (e) => {
     return;
   }
   if (d.b && d.moved) {
+    if (d.b.img) { commit(p, d.h === "move" ? "Mover la marca de agua" : d.h === "rot" ? "Girar la marca de agua" : d.h.length === 2 ? "Tamaño de la marca de agua" : "Cortar la marca de agua"); buildProps(); return; }
     commit(p, d.h === "move" ? "Mover texto" : d.h === "rot" ? "Girar texto" : "Cambiar tamaño del texto");
     buildProps();
   }
@@ -2800,6 +2839,7 @@ function bubbleName(b) {
   if (isPending(b)) return "⋯ " + (b.orig.length > 30 ? b.orig.slice(0, 29) + "…" : b.orig);
   const t = (b.text || "").replace(/\s+/g, " ").trim();
   if (t) return t.length > 34 ? t.slice(0, 33) + "…" : t;
+  if (b.img) return "Marca de agua";
   if (b.mode === "box") return "Caja";
   return b.orig ? b.orig.slice(0, 20) : "(texto vacío)";
 }
@@ -3282,9 +3322,9 @@ function buildLayers(scroll = false) {
   row(`<span class="nm">Textos (${st.bubbles.length})</span>`, "group");
   eachWithGroups(p, "text", row, (b) => {
     const on = (S.sel && S.sel.kind === "text" && S.sel.id === b.id) || inMulti("text", b.id);
-    const thumb = b.mode === "box" ? `<div class="thumb" style="background:${esc(b.bg || "#fff")};color:#555">▭</div>` : `<div class="thumb">T</div>`;
+    const thumb = b.img ? `<div class="thumb wm-thumb" style="background-image:url('${esc(b.img.url)}')"></div>` : b.mode === "box" ? `<div class="thumb" style="background:${esc(b.bg || "#fff")};color:#555">▭</div>` : `<div class="thumb">T</div>`;
     const d = row(`<span class="eye ${b.show === false ? "off" : ""}" title="Mostrar u ocultar">👁</span>${thumb}
-      <span class="nm" translate="no"></span><span class="badge">${isPending(b) ? "sin traducir" : KIND[b.kind] || ""}</span>
+      <span class="nm" translate="no"></span><span class="badge">${b.img ? "marca" : isPending(b) ? "sin traducir" : KIND[b.kind] || ""}</span>
       <span class="lk ${b.lock ? "on" : ""}" title="Bloquear (no se mueve ni se cambia de tamaño)">🔒</span>`,
     (on ? "on " : "") + (b.show === false ? "hidden-layer" : ""), (e) => layerClick(e, "text", b.id));
     d.querySelector(".nm").textContent = bubbleName(b);
@@ -3497,7 +3537,7 @@ function buildProps() {
 }
 function pageProps(box, p) {
   const n = p.state.bubbles.length;
-  const STATUS = { pending: "Sin traducir", work: "Trabajando…", done: "Traducida", err: "Error", detected: "Textos detectados, sin traducir" };
+  const STATUS = { pending: "Sin traducir", work: "Trabajando…", done: "Traducida", err: "Error", detected: "Textos detectados, sin traducir", empty: noText(p) ? "Sin texto" : "Traducida" };
   const np = p.state.bubbles.filter(isPending).length;
   box.innerHTML = `<div class="sec"><div class="sec-h">Página</div>
     <div class="r"><span class="l">Archivo</span><span class="nmv"></span></div>
@@ -3506,7 +3546,7 @@ function pageProps(box, p) {
     <label class="r chk"><input type="checkbox" id="ppSkip" ${p.skip ? "checked" : ""}><span>Omitir al traducir y detectar todo</span></label></div>
     <div class="sec"><div class="sec-h">Acciones</div>
     <button class="primary big" id="ppTr">${np ? `Traducir los ${np} textos detectados` : "Traducir esta página"}</button>
-    <button class="big" id="ppDet">Detectar textos (sin traducir)</button>
+    <button class="big" id="ppDet" title="${p.state.bubbles.some((b) => !isKept(b)) ? "Lee otra vez la página y reemplaza sus textos. Los que agregaste a mano se quedan" : ""}">${p.state.bubbles.some((b) => !isKept(b)) ? "Volver a detectar esta página" : "Detectar textos (sin traducir)"}</button>
     ${p.state.bubbles.some(isUnread) ? `<button class="big" id="ppUnread" title="El detector vio texto en estas cajas pero el OCR no lo leyó: se leen con el lector de «Leer zona» (${prefs.reader === "ocr" ? "OCR local" : "IA"})">${p.state.bubbles.filter(isUnread).length === 1 ? "Leer la caja vacía" : `Leer las ${p.state.bubbles.filter(isUnread).length} cajas vacías`}</button>` : ""}
     <div class="btns"><button id="ppOrig" title="Atajo: C">${S.showOrig ? "Ver traducción" : "Ver original"}</button><button id="ppExp">Exportar PNG</button>
     <button id="ppText">+ Texto</button><button id="ppBox">+ Caja</button></div></div>
@@ -3557,6 +3597,7 @@ async function cleanDetectedAll() {
   const cur = S.cur;
   try {
     status("Quitando de todas las páginas…", true);
+    await verBefore("Antes de quitar números, créditos y marcas");
     await Promise.all(S.pages.map((q) => saveNow(q)));
     const r = await api("/api/clean_detected", { method: "POST", json: { profiles: true } });
     if (!r.removed) { status(""); toast("No había nada que quitar", false, 3000); return; }
@@ -3606,6 +3647,7 @@ function cleanProps(box, p) {
   };
 }
 function textProps(box, p, b) {
+  if (b.img) return markProps(box, p, b);
   const outline = b.outline || "auto";
   box.innerHTML = `
   <div class="sec"><div class="sec-h">Texto</div>
@@ -3753,7 +3795,7 @@ function textProps(box, p, b) {
     retr.disabled = true; status("Traduciendo el globo…", true); jobStart("la traducción del globo");
     try {
       const r = await api("/api/translate_text", { method: "POST", job: true, json: { orig: b.orig, ...langOpts(), context: p.state.bubbles.filter((q) => q !== b) } });
-      b.text = r.text; delete b.rich; richSet(txt, b); ch("Retraducir globo", false); refreshLayerName(b); status("Listo", false, 1500);
+      b.text = r.text; aiNote(b); delete b.rich; richSet(txt, b); ch("Retraducir globo", false); refreshLayerName(b); status("Listo", false, 1500);
       if (!hasPending(p) && p.status === "detected") { p.status = "done"; persist(p); buildPageList(); }
       buildLayers();
     } catch (e) { if (isCancel(e)) status("Cancelado", false, 3000); else { toast(e.message, true); status(""); } }
@@ -4093,7 +4135,11 @@ document.querySelectorAll("#dockTabs button").forEach((b) => (b.onclick = () => 
 }));
 
 // ---------- páginas ----------
-const STATUS = { pending: "Sin traducir", work: "Trabajando…", done: "Listo", err: "Error", detected: "Detectado" };
+const STATUS = { pending: "Sin traducir", work: "Trabajando…", done: "Listo", err: "Error", detected: "Detectado", empty: "Sin texto" };
+const PAGE_ERR = new Map();  // página -> por qué falló (hasta recargar)
+const pageErr = (p, why) => { p.status = p.state.bubbles.length ? "done" : "err"; if (why) PAGE_ERR.set(p.id, why); };
+// se leyó y no tiene ningún texto (puro dibujo): no es un error ni queda pendiente
+const noText = (p) => !p.state.bubbles.some((b) => !b.img && ((b.orig || "").trim() || (b.text || "").trim() || isUnread(b)));
 function buildPageList() {
   const box = $("#pageList");
   box.innerHTML = "";
@@ -4102,11 +4148,12 @@ function buildPageList() {
     d.className = "page-item" + (p.id === S.cur ? " on" : "") + (p.skip ? " skip" : "");
     const stc = p.status === "done" ? "done" : p.status === "err" ? "err" : p.status === "work" ? "work" : p.status === "detected" ? "det" : "";
     d.innerHTML = `<img src="${esc(p.url)}" loading="lazy"><div class="name" translate="no"></div>
-      <div class="st ${p.skip ? "skp" : stc}">${p.skip ? "Omitida" : (STATUS[p.status] || p.status) + (p.status === "done" || p.status === "detected" ? ` · ${p.state.bubbles.length}` : "")}</div>
+      <div class="st ${p.skip ? "skp" : stc}">${p.skip ? "Omitida" : (p.status === "empty" && !noText(p) ? STATUS.done : STATUS[p.status] || p.status) + (p.status === "done" || p.status === "detected" ? ` · ${p.state.bubbles.length}` : "")}</div>
       <button class="sk" title="${p.skip ? "Volver a incluir esta página al traducir y detectar" : "Omitir esta página al traducir y detectar"}">${p.skip ? "↺" : "⊘"}</button>
       <button class="x" title="Quitar página">✕</button>`;
     d.querySelector(".sk").onclick = (e) => { e.stopPropagation(); toggleSkip(p); };
     d.querySelector(".name").textContent = `${i + 1}. ${isMerged(p) ? "⛓ " : ""}${p.name}`;
+    if (p.status === "err" && PAGE_ERR.has(p.id)) d.title = PAGE_ERR.get(p.id);
     if (isMerged(p)) d.title = `Página unida: ${p.parts.map((q) => q.name).join(" + ")} (al exportar se separa de nuevo)`;
     const here = SYNC.users.filter((o) => o.page === p.id);
     if (here.length) {  // quién más está en esta página
@@ -4207,7 +4254,7 @@ async function movePage(d) {  // cambiar el orden sin arrastrar (en pantallas t�
 
 // ---------- traducir ----------
 function langOpts() {
-  return { source: $("#srcLang").value, target: $("#tgtLang").value, sfx: $("#optSfx").checked, bg_text: $("#optBg").checked };
+  return { source: $("#srcLang").value, target: $("#tgtLang").value, sfx: $("#optSfx").checked, bg_text: $("#optBg").checked, memory: $("#optMem").checked, learn: $("#optLearn").checked };
 }
 function contextFor(page) {
   if (!$("#optCtx").checked) return [];
@@ -4240,6 +4287,7 @@ async function translatePage(page, detect = false) {
       throw e;
     }
     page.status = page.state.bubbles.length && prevStatus === "done" ? "done" : "err";  // si ya tenía traducción, se conserva
+    PAGE_ERR.set(page.id, e.message);
     toast(`${page.name}: ${e.message}`, true);
     status("");
     persist(page, 0); buildPageList();
@@ -4294,12 +4342,14 @@ function growLooseBoxes(page, only = null) {  // only: Set de ids (solo esos tex
   }
   return n;
 }
+// lo que propuso la IA, con su original: si después lo cambias, sirve de ejemplo (ver «Mis correcciones», memoria.py)
+const aiNote = (b) => { if ((b.orig || "").trim() && (b.text || "").trim()) b.ai = [b.orig, b.text]; return b; };
 async function applyTranslation(page, bubbles, detected = false) {
   const kept = page.state.bubbles.filter(isKept);
-  page.state.bubbles = [...bubbles.map((b) => ({ ...b, show: true, mode: "text", size: null, outline: "auto",
+  page.state.bubbles = [...bubbles.map((b) => aiNote({ ...b, show: true, mode: "text", size: null, outline: "auto",
     color: b.color || (b.kind === "sfx" ? "#ffffff" : "#000000") })), ...kept];
   if (!detected) growLooseBoxes(page);
-  page.status = detected || hasPending(page) ? "detected" : "done";
+  page.status = !bubbles.length && noText(page) ? "empty" : detected || hasPending(page) ? "detected" : "done";
   await preload(page);
   commit(page, detected ? "Detectar textos" : "Traducir página");
 }
@@ -4308,19 +4358,19 @@ $("#toolOpts").addEventListener("wheel", (e) => {  // la rueda mueve la barra de
   if (o.scrollWidth <= o.clientWidth || e.target.type === "range" || e.target.closest(".ks")) return;
   o.scrollLeft += e.deltaY || e.deltaX; e.preventDefault();
 }, { passive: false });
-const BUSY_BTNS = ["#btnTranslate", "#btnTranslateAll", "#btnTranslateDet", "#btnDetect", "#btnDetectAll"];
+const BUSY_BTNS = ["#btnTranslate", "#btnTranslateAll", "#btnTranslateDet", "#btnDetect", "#btnDetectAll", "#btnPrep"];
 const setBusy = (v) => { S.busy = v; BUSY_BTNS.forEach((x) => ($(x).disabled = v)); };
 const skipOk = (p, what) => !p.skip || confirm(`«${p.name}» está marcada para omitirse. ¿${what} igual?`);
 async function translateCurrent() {
   const p = curPage();
-  if (!p || S.busy || !skipOk(p, "Traducirla")) return;
+  if (!p || S.busy || prpHere() || !skipOk(p, "Traducirla")) return;
   setBusy(true); jobStart("la traducción");
   try { await translatePage(p); } catch (_) {}
   jobEnd(); setBusy(false);
 }
 async function detectCurrent() {
   const p = curPage();
-  if (!p || S.busy || !skipOk(p, "Detectar sus textos")) return;
+  if (!p || S.busy || prpHere() || !skipOk(p, "Detectar sus textos")) return;
   if (p.state.bubbles.some((b) => !isKept(b)) && !confirm("Esta página ya tiene textos. ¿Detectarlos de nuevo? (se reemplazan; los que agregaste a mano se quedan)")) return;
   setBusy(true); jobStart("la detección");
   try { await translatePage(p, true); } catch (_) {}
@@ -4342,7 +4392,7 @@ async function translatePending(pages) {
     let n = 0;
     for (const p of pages) {
       const done = new Set();
-      for (const b of p.state.bubbles) if (isPending(b) && r.translations[b.id]) { b.text = r.translations[b.id]; done.add(b.id); n++; }
+      for (const b of p.state.bubbles) if (isPending(b) && r.translations[b.id]) { b.text = r.translations[b.id]; aiNote(b); done.add(b.id); n++; }
       growLooseBoxes(p, done);
       p.status = hasPending(p) ? "detected" : "done";
       commit(p, "Traducir textos detectados");
@@ -4384,15 +4434,16 @@ async function translateDetected() {
 }
 async function detectAll() { return runAll(true); }
 async function runAll(detect) {
-  if (S.busy) return;
+  if (S.busy || prpHere()) return;
   const usable = S.pages.filter((p) => !p.skip);  // las marcadas como omitidas no se tocan
   const skipped = S.pages.length - usable.length;
   if (!usable.length) return toast("Todas las páginas están marcadas para omitirse.", true);
-  const todo = usable.filter((p) => detect ? (p.status === "pending" || p.status === "err") : p.status !== "done");
+  const todo = usable.filter((p) => detect ? (p.status === "pending" || p.status === "err") : p.status !== "done" && !(p.status === "empty" && noText(p)));
   const ask = detect ? "Todas las páginas ya tienen textos. ¿Detectarlos de nuevo en todas?" : "Todas las páginas ya están traducidas. ¿Traducirlas de nuevo?";
   const list = todo.length ? todo : (confirm(ask + (skipped ? ` (sin contar las ${skipped} omitidas)` : "")) ? usable.slice() : []);
   if (!list.length) return;
   setBusy(true); jobStart(detect ? "la detección" : "la traducción");
+  await verBefore(detect ? "Antes de detectar los textos de todas las páginas" : "Antes de traducir todo");
   let ok = 0, cancelled = false;
   try {
     // 1) las que ya tienen textos detectados: solo se traducen esos textos, todas juntas
@@ -4455,7 +4506,8 @@ async function translateBatches(list, per, detect = false) {
         opts: { ...langOpts(), context: contextFor(group[0]), translate: !detect } } });
       for (const p of group) {
         if (r.results[p.id]) { await applyTranslation(p, r.results[p.id], detect); ok++; }
-        else { p.status = p.state.bubbles.length ? "done" : "err"; if (r.errors[p.id]) toast(`${p.name}: ${r.errors[p.id]}`, true); }
+        else if ((r.empty || []).includes(p.id)) { p.status = noText(p) ? "empty" : "done"; ok++; }
+        else { pageErr(p, r.errors[p.id]); if (r.errors[p.id]) toast(`${p.name}: ${r.errors[p.id]}`, true); }
         persist(p, 0);
       }
       if (r.warning) toast(r.warning, true);
@@ -4465,7 +4517,7 @@ async function translateBatches(list, per, detect = false) {
         buildPageList();
         throw e;
       }
-      for (const p of group) if (p.status === "work") p.status = p.state.bubbles.length ? "done" : "err";
+      for (const p of group) if (p.status === "work") pageErr(p, e.message);
       buildPageList();
       toast(e.message, true);
       if (/429|quota|rate|503|satur/i.test(e.message)) throw e;
@@ -4473,6 +4525,7 @@ async function translateBatches(list, per, detect = false) {
     }
     buildPageList();
     if (group.some((p) => p.id === S.cur)) { S.sel = null; render2(); refreshPanels(); }
+    if (!ok && i + per >= 8 && i + per < list.length) { toast("Ninguna página se pudo leer: se paró para no perder tiempo.", true); break; }
   }
   return ok;
 }
@@ -4620,7 +4673,7 @@ async function readRegion(p, box, invert = false, poly = null) {
   try {
     const others = p.state.bubbles.filter((q) => q.kind !== "sfx" && q.mode !== "box" && (q.orig || q.text)).map((q) => q.src || q.box);
     const r = await api(`/api/pages/${p.id}/read_region`, { method: "POST", job: true, json: { box, poly, reader: prefs.reader || "ai", opts: langOpts(), translate: tr, others } });
-    const b = { ...r.bubble, show: true, mode: "text", size: null, outline: "auto", color: r.bubble.color || (r.bubble.kind === "sfx" ? prefs.fg : "#000000") };
+    const b = aiNote({ ...r.bubble, show: true, mode: "text", size: null, outline: "auto", color: r.bubble.color || (r.bubble.kind === "sfx" ? prefs.fg : "#000000") });
     if (b.patch) await loadImg(b.patch.url);
     p.state.bubbles.push(b);
     commit(p, b.kind === "sfx" ? "Leer onomatopeya" : "Leer zona");
@@ -4644,6 +4697,7 @@ async function readUnread(list) {
   const touched = new Set();
   let ok = 0, miss = 0, failed = false;
   jobStart("la lectura de las cajas vacías");
+  if (list.length > 5) await verBefore("Antes de leer las cajas vacías");
   try {
     for (let i = 0; i < list.length; i++) {
       const [p, b] = list[i];
@@ -4657,7 +4711,7 @@ async function readUnread(list) {
         const k = p.state.bubbles.indexOf(b);
         if (k < 0) continue;
         if (!touched.has(p)) { hist(p); touched.add(p); }
-        const nb = { ...r.bubble, show: true, mode: "text", size: null, outline: "auto", color: r.bubble.color || (r.bubble.kind === "sfx" ? prefs.fg : "#000000") };
+        const nb = aiNote({ ...r.bubble, show: true, mode: "text", size: null, outline: "auto", color: r.bubble.color || (r.bubble.kind === "sfx" ? prefs.fg : "#000000") });
         delete nb.added;
         if (nb.patch) await loadImg(nb.patch.url);
         p.state.bubbles[k] = nb;
@@ -4681,6 +4735,420 @@ async function readUnread(list) {
   toast(`${ok} caja(s) leída(s)${miss ? `; en ${miss} no se encontró texto (quedan vacías: escríbelo a mano o bórralas)` : ""}.` + (ok && !tr ? " Quedan esperando a «Traducir detectados»." : ""), !ok && miss > 0, 7000);
 }
 function unreadIn(pages) { const out = []; for (const p of pages) for (const b of (p.state && p.state.bubbles) || []) if (isUnread(b)) out.push([p, b]); return out; }
+
+// ---------- marcas de agua ----------
+// WM.marks: las marcas guardadas (data/marcas). std = cómo va por defecto: w (ancho, % de la página), ax/ay (0, 0.5 o 1:
+// a qué lado o esquina se pega), mx/my (distancia a ese lado, en proporción al ancho de la página), rot, op, y en qué
+// páginas. En la página es una caja con img y wm: {id, sig}; si ya no coincide con sig, la cambiaste a mano.
+// p.state.vis.wm anota qué marcas se pusieron: si está anotada y la marca no está, la eliminaste.
+const WM = { marks: [], cur: null, base: null, saveT: 0 };
+const WM_STD = { w: 25, ax: 1, ay: 1, mx: 0.03, my: 0.03, rot: 0, op: 60, pages: { mode: "all", every: 5, from: 1, list: "" } };
+const wmStd = (m) => ({ ...WM_STD, ...m.std, pages: { ...WM_STD.pages, ...((m.std || {}).pages || {}) } });
+function wmBox(p, m, s = wmStd(m)) {
+  const c = s.crop || [0, 0, 1, 1], w = p.w * s.w / 100, h = w * (m.h * (c[3] - c[1])) / (m.w * (c[2] - c[0]));
+  const at = (a, size, len, off) => (a === 0 ? off : a === 1 ? len - size - off : (len - size) / 2 + off);
+  return [at(s.ax, w, p.w, s.mx * p.w), at(s.ay, h, p.h, s.my * p.w), w, h].map(Math.round);
+}
+// lo contrario: de una caja en la página a su lugar por defecto (se pega al lado más cercano)
+function wmPlace(p, [x, y, w, h]) {
+  const side = (c, len) => (c < len / 3 ? 0 : c > len * 2 / 3 ? 1 : 0.5), ax = side(x + w / 2, p.w), ay = side(y + h / 2, p.h);
+  const off = (a, v, size, len) => (a === 0 ? v : a === 1 ? len - size - v : v - (len - size) / 2) / p.w;
+  return { ax, ay, mx: off(ax, x, w, p.w), my: off(ay, y, h, p.h) };
+}
+const wmSig = (b) => JSON.stringify([b.box.map(Math.round), b.rot || 0, b.opacity ?? 100, b.img.crop || null, (b.tmask && b.tmask.url) || null, b.show !== false]);
+const wmOn = (p, id) => p.state.bubbles.filter((b) => b.img && b.wm && b.wm.id === id);
+function wmMake(p, m) {
+  const s = wmStd(m);
+  const b = { id: uid(), kind: "manual", name: m.name, orig: "", text: "", box: wmBox(p, m, s), src: null, patch: null, mode: "box", show: true,
+    size: null, outline: "auto", color: "#000000", rot: s.rot, opacity: s.op, img: { url: m.url, w: m.w, h: m.h, ...(s.crop ? { crop: s.crop } : {}) } };
+  b.wm = { id: m.id, sig: wmSig(b) };
+  return b;
+}
+// números de página (desde 1) elegidos por la marca
+function wmPages(s, n) {
+  const g = s.pages, out = new Set();
+  if (g.mode === "all") for (let i = 1; i <= n; i++) out.add(i);
+  else if (g.mode === "every") for (let i = Math.max(1, +g.from || 1); i <= n; i += Math.max(1, +g.every || 1)) out.add(i);
+  else for (const t of String(g.list || "").split(/[,;\s]+/)) {
+    const q = /^(\d+)(?:-(\d+))?$/.exec(t);
+    if (q) for (let i = Math.max(1, +q[1]); i <= Math.min(n, +(q[2] || q[1])); i++) out.add(i);
+  }
+  return out;
+}
+const wmCur = () => WM.marks.find((m) => m.id === WM.cur) || null;
+async function openMarks() {
+  const p = curPage();
+  if (!p) return;
+  try { WM.marks = (await api("/api/marcas")).marks; } catch (e) { return toast(e.message, true); }
+  const last = localStorage.getItem("mt_marca");
+  WM.cur = (WM.marks.find((m) => m.id === WM.cur) || WM.marks.find((m) => m.id === last) || WM.marks[0] || {}).id || null;
+  $("#wmText").hidden = WM.marks.length > 0;
+  $("#wmFont").innerHTML = fontOptions(prefs.textFont || "");
+  $("#wmDlg").hidden = false;
+  wmFill();
+}
+function wmFill() {
+  const m = wmCur(), sel = $("#wmSel");
+  sel.innerHTML = "";
+  for (const q of WM.marks) { const o = new Option(q.name, q.id); o.setAttribute("translate", "no"); sel.add(o); }
+  if (!m) sel.add(new Option("Todavía no tienes marcas: crea una", ""));
+  sel.value = WM.cur || ""; sel.disabled = !m;
+  $("#wmBody").hidden = !m;
+  for (const q of ["#wmDel", "#wmApply", "#wmRemove"]) $(q).disabled = !m;
+  if (!m) return;
+  localStorage.setItem("mt_marca", m.id);
+  const s = wmStd(m);
+  $("#wmW").value = s.w; $("#wmOp").value = s.op; $("#wmRot").value = s.rot;
+  $("#wmPages").value = s.pages.mode; $("#wmEvery").value = s.pages.every; $("#wmFrom").value = s.pages.from; $("#wmList").value = s.pages.list;
+  WM.base = null;
+  wmShow();
+  wmBase();
+}
+// la página abierta sin esta marca, achicada: el fondo de la vista previa
+async function wmBase() {
+  const p = curPage(), m = wmCur();
+  if (!p || !m) return;
+  const q = { ...p, state: { ...p.state, bubbles: p.state.bubbles.filter((b) => !(b.wm && b.wm.id === m.id)) } };
+  await Promise.all([preload(q), loadImg(m.url).catch(() => null)]);
+  if (wmCur() !== m || curPage() !== p) return;
+  const c = mkCanvas(p.w, p.h);
+  render(c.getContext("2d"), q, {});
+  const k = Math.min(1, 900 / Math.max(p.w, p.h * 0.6)), t = mkCanvas(Math.round(p.w * k), Math.round(p.h * k));
+  t.getContext("2d").drawImage(c, 0, 0, t.width, t.height);
+  WM.base = { c: t, k };
+  wmShow();
+}
+function wmShow() {
+  const p = curPage(), m = wmCur();
+  if (!p || !m) return;
+  const s = wmStd(m);
+  $("#wmWV").textContent = s.w + "%"; $("#wmOpV").textContent = s.op + "%"; $("#wmRotV").textContent = s.rot + "°";
+  $("#wmEveryRow").hidden = s.pages.mode !== "every"; $("#wmList").hidden = s.pages.mode !== "list";
+  $("#wmCount").textContent = `Irá en ${wmPages(s, S.pages.length).size} de ${S.pages.length} páginas. El número es el de la lista de páginas.`;
+  const g = $("#wmGrid");
+  g.innerHTML = "";
+  for (const ay of [0, 0.5, 1]) for (const ax of [0, 0.5, 1]) {
+    const b = document.createElement("button");
+    b.className = s.ax === ax && s.ay === ay ? "on" : "";
+    b.onclick = () => wmSet({ ax, ay, mx: ax === 0.5 ? 0 : 0.03, my: ay === 0.5 ? 0 : 0.03 });
+    g.appendChild(b);
+  }
+  if (!WM.base) return;
+  const cv = $("#wmCv"), { c, k } = WM.base;
+  cv.width = c.width; cv.height = c.height;
+  const x = cv.getContext("2d");
+  x.drawImage(c, 0, 0);
+  x.scale(k, k);
+  drawMark(x, wmMake(p, m));
+}
+function wmSet(ch) {
+  const m = wmCur();
+  if (!m) return;
+  m.std = { ...wmStd(m), ...ch };
+  wmShow();
+  clearTimeout(WM.saveT);
+  WM.saveT = setTimeout(() => wmSave(m), 400);
+}
+const wmSave = (m) => api(`/api/marcas/${m.id}`, { method: "PUT", json: { std: m.std } }).catch((e) => toast("No se pudo guardar la marca: " + e.message, true));
+async function wmUpload(blob, name) {
+  const fd = new FormData();
+  fd.append("file", blob, name + ".png"); fd.append("name", name);
+  try {
+    const m = await api("/api/marcas", { method: "POST", body: fd });
+    WM.marks.push(m); WM.cur = m.id;
+    $("#wmText").hidden = true;
+    wmFill();
+  } catch (e) { toast(e.message, true); }
+}
+async function wmFromText() {
+  const t = $("#wmTxt").value.trim();
+  if (!t) return $("#wmTxt").focus();
+  const css = fontCss({ font: $("#wmFont").value, kind: "bubble", bold: false }, 160);
+  try { await document.fonts.load(css, t); } catch (_) { /* sin esa fuente: sale con la de reserva */ }
+  const c = mkCanvas(10, 10), g = c.getContext("2d");
+  g.font = css;
+  c.width = Math.min(6000, Math.ceil(g.measureText(t).width) + 160); c.height = 340;
+  g.font = css; g.textBaseline = "middle"; g.lineJoin = "round";
+  if ($("#wmOut").checked) { g.lineWidth = 18; g.strokeStyle = $("#wmOutCol").value; g.strokeText(t, 80, 170); }
+  g.fillStyle = $("#wmCol").value; g.fillText(t, 80, 170);
+  wmUpload(await new Promise((r) => c.toBlob(r, "image/png")), t);
+}
+function wmCommit(p, label) { commit(p, label); persist(p, 0); }
+function wmDone(pages) {
+  if (pages.includes(curPage())) { if (S.sel && S.sel.kind === "text" && !curPage().state.bubbles.some((b) => b.id === S.sel.id)) S.sel = null; preload(curPage()).then(() => render2()); refreshPanels(); }
+}
+async function wmApply() {
+  const m = wmCur();
+  if (!m) return;
+  if (S.busy) return toast("Espera a que termine lo que se está haciendo.", true);
+  const nums = wmPages(wmStd(m), S.pages.length), keep = $("#wmKeep").checked, touched = [];
+  if (!nums.size) return toast("Escribe en qué páginas va (por ejemplo: 1, 5-8, 20).", true);
+  let put = 0, kept = 0, out = 0;
+  await verBefore("Antes de poner la marca de agua");
+  S.pages.forEach((p, i) => {
+    const old = wmOn(p, m.id), noted = ((p.state.vis || {}).wm || {})[m.id], want = nums.has(i + 1);
+    const mine = old.some((b) => wmSig(b) !== b.wm.sig) || (noted && !old.length);  // cambiada o eliminada a mano
+    if (keep && mine) { if (want || old.length) kept++; return; }
+    if (!want && !old.length && !noted) return;
+    const nb = want ? wmMake(p, m) : null;
+    if (nb && old.length === 1 && wmSig(old[0]) === nb.wm.sig && old[0].img.url === m.url) { put++; return; }  // ya está igual
+    hist(p);
+    const wm = { ...((p.state.vis || {}).wm || {}) };
+    if (nb) { wm[m.id] = 1; put++; } else { delete wm[m.id]; if (old.length) out++; }
+    p.state.vis = { ...p.state.vis, wm };
+    p.state.bubbles = [...(nb ? [nb] : []), ...p.state.bubbles.filter((b) => !old.includes(b))];  // al principio: al tocar, los textos ganan
+    wmCommit(p, "Poner la marca de agua");
+    touched.push(p);
+  });
+  wmSave(m); clearTimeout(WM.saveT);
+  wmDone(touched);
+  $("#wmDlg").hidden = true;
+  toast(`Marca de agua en ${put} página(s).${out ? ` Se quitó de ${out}.` : ""}${kept ? ` ${kept} quedaron como las cambiaste a mano.` : ""}`, false, 6000);
+}
+async function wmRemove() {
+  const m = wmCur();
+  if (!m) return;
+  const ps = S.pages.filter((p) => wmOn(p, m.id).length || ((p.state.vis || {}).wm || {})[m.id]), n = ps.filter((p) => wmOn(p, m.id).length).length;
+  if (!n) { for (const p of ps) { const wm = { ...p.state.vis.wm }; delete wm[m.id]; p.state.vis = { ...p.state.vis, wm }; persist(p, 0); } return toast("Este capítulo no tiene esa marca."); }
+  if (!confirm(`¿Quitar «${m.name}» de las ${n} páginas que la tienen, también donde la cambiaste a mano?`)) return;
+  await verBefore("Antes de quitar la marca de agua");
+  for (const p of ps) {
+    hist(p);
+    const wm = { ...((p.state.vis || {}).wm || {}) };
+    delete wm[m.id];
+    p.state.vis = { ...p.state.vis, wm };
+    p.state.bubbles = p.state.bubbles.filter((b) => !(b.img && b.wm && b.wm.id === m.id));
+    wmCommit(p, "Quitar la marca de agua");
+  }
+  wmDone(ps);
+  toast(`Marca quitada de ${n} página(s).`);
+}
+$("#wmSel").onchange = (e) => { WM.cur = e.target.value; wmFill(); };
+$("#wmFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) wmUpload(f, f.name.replace(/\.[^.]+$/, "")); };
+$("#wmNewTxt").onclick = () => { $("#wmText").hidden = !$("#wmText").hidden; if (!$("#wmText").hidden) $("#wmTxt").focus(); };
+$("#wmMake").onclick = wmFromText;
+$("#wmDel").onclick = async () => {
+  const m = wmCur();
+  if (!m || !confirm(`¿Sacar «${m.name}» de tus marcas?\n\nLas páginas que ya la tienen la conservan.`)) return;
+  try { await api(`/api/marcas/${m.id}`, { method: "DELETE" }); } catch (e) { return toast(e.message, true); }
+  WM.marks = WM.marks.filter((q) => q !== m); WM.cur = (WM.marks[0] || {}).id || null;
+  wmFill();
+};
+$("#wmW").oninput = (e) => wmSet({ w: +e.target.value });
+$("#wmOp").oninput = (e) => wmSet({ op: +e.target.value });
+$("#wmRot").oninput = (e) => wmSet({ rot: +e.target.value });
+const wmPg = (ch) => { const m = wmCur(); if (m) wmSet({ pages: { ...wmStd(m).pages, ...ch } }); };
+$("#wmPages").onchange = (e) => wmPg({ mode: e.target.value });
+$("#wmEvery").oninput = (e) => wmPg({ every: Math.max(1, +e.target.value || 1) });
+$("#wmFrom").oninput = (e) => wmPg({ from: Math.max(1, +e.target.value || 1) });
+$("#wmList").oninput = (e) => wmPg({ list: e.target.value });
+$("#wmApply").onclick = wmApply;
+$("#wmRemove").onclick = wmRemove;
+$("#wmClose").onclick = () => ($("#wmDlg").hidden = true);
+{ // arrastrar la marca en la vista previa
+  const cv = $("#wmCv");
+  let d = null;
+  const pos = (e) => { const r = cv.getBoundingClientRect(), p = curPage(); return [(e.clientX - r.left) * p.w / r.width, (e.clientY - r.top) * p.h / r.height]; };
+  cv.onpointerdown = (e) => {
+    const p = curPage(), m = wmCur();
+    if (!p || !m) return;
+    cv.setPointerCapture(e.pointerId);
+    const [x, y] = pos(e), b = wmBox(p, m);
+    d = x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3] ? [x - b[0], y - b[1]] : [b[2] / 2, b[3] / 2];  // fuera: salta a donde tocaste
+    cv.onpointermove(e);
+  };
+  cv.onpointermove = (e) => {
+    if (!d) return;
+    const p = curPage(), b = wmBox(p, wmCur()), [x, y] = pos(e);
+    wmSet(wmPlace(p, [clamp(x - d[0], 20 - b[2], p.w - 20), clamp(y - d[1], 20 - b[3], p.h - 20), b[2], b[3]]));
+  };
+  cv.onpointerup = cv.onpointercancel = () => (d = null);
+}
+// propiedades de una marca puesta en la página
+function markProps(box, p, b) {
+  const c = b.img.crop, cut = !!c && (c[0] > 0 || c[1] > 0 || c[2] < 1 || c[3] < 1), pct = Math.round(b.box[2] / p.w * 100);
+  box.innerHTML = `<div class="sec"><div class="sec-h">Marca de agua</div>
+    <div class="r"><span class="l">Tamaño</span><input type="range" id="wpW" min="3" max="100" value="${pct}"><span class="val" id="wpWV">${pct}%</span></div>
+    <div class="r"><span class="l">Opacidad</span><input type="range" id="wpOp" min="1" max="100" value="${b.opacity ?? 100}"><span class="val" id="wpOpV">${b.opacity ?? 100}%</span></div>
+    <div class="r"><span class="l">Rotación</span><input type="range" id="wpRot" min="-180" max="180" value="${b.rot || 0}"><span class="val" id="wpRotV">${b.rot || 0}°</span></div>
+    <p class="info">En la página: las esquinas cambian el tamaño y los lados la cortan. Lo que cambies aquí es solo de esta página.</p>
+    <div class="btns">${cut ? `<button id="wpCut">Quitar el corte</button>` : ""}
+      <button id="wpMask" title="Pinta sobre la marca para ocultar partes">${b.tmask ? "Editar máscara…" : "Ocultar partes…"}</button>${b.tmask ? `<button id="wpMaskDel">Quitar máscara</button>` : ""}</div>
+    <div class="btns"><button id="wpReset" title="Vuelve a dejarla como la versión estándar">Volver al estándar</button>
+      <button id="wpStd" title="El tamaño, la posición, el giro, la opacidad y el corte de esta marca pasan a ser los de la versión estándar">Usar como estándar</button></div>
+    <div class="btns"><button id="wpOpen">Marca de agua…</button><button id="wpDel" class="danger">Eliminar de esta página</button></div></div>`;
+  const ch = (label, merge = true) => { render2(); commit(p, label, merge); };
+  $("#wpW").oninput = (e) => {
+    const [x, y, w, h] = b.box, nw = p.w * e.target.value / 100, nh = h * nw / w;
+    b.box = [x + (w - nw) / 2, y + (h - nh) / 2, nw, nh].map(Math.round); $("#wpWV").textContent = e.target.value + "%"; ch("Tamaño de la marca de agua");
+  };
+  $("#wpOp").oninput = (e) => { b.opacity = +e.target.value; $("#wpOpV").textContent = b.opacity + "%"; ch("Opacidad de la marca de agua"); };
+  $("#wpRot").oninput = (e) => { b.rot = +e.target.value; $("#wpRotV").textContent = b.rot + "°"; ch("Girar la marca de agua"); };
+  if ($("#wpCut")) $("#wpCut").onclick = () => {
+    const fw = b.box[2] / (c[2] - c[0]), fh = b.box[3] / (c[3] - c[1]);
+    const x = b.box[0] + b.box[2] / 2, y = b.box[1] + b.box[3] / 2, r = (b.rot || 0) * Math.PI / 180;  // el centro se corre, también si está girada
+    const [mx, my] = rotPt(x + ((c[0] + c[2]) / 2 - 0.5) * -fw, y + ((c[1] + c[3]) / 2 - 0.5) * -fh, x, y, r);
+    b.box = [mx - fw / 2, my - fh / 2, fw, fh].map(Math.round);
+    const { crop, ...img } = b.img; b.img = img;
+    ch("Quitar el corte de la marca", false); buildProps();
+  };
+  $("#wpMask").onclick = () => startMaskEdit(p, b);
+  if ($("#wpMaskDel")) $("#wpMaskDel").onclick = () => { delete b.tmask; ch("Quitar máscara", false); buildProps(); };
+  const mark = async () => {
+    WM.marks = (await api("/api/marcas")).marks;
+    const m = WM.marks.find((q) => b.wm && q.id === b.wm.id);
+    if (!m) toast("Esa marca ya no está en tu lista.", true);
+    return m;
+  };
+  $("#wpReset").onclick = async () => {
+    const m = await mark();
+    if (!m) return;
+    const { id, ...n } = wmMake(p, m);
+    delete b.tmask; Object.assign(b, n);
+    ch("Marca de agua: volver al estándar", false); buildProps();
+  };
+  $("#wpStd").onclick = async () => {
+    const m = await mark();
+    if (!m) return;
+    m.std = { ...wmStd(m), w: Math.round(b.box[2] / p.w * 1000) / 10, ...wmPlace(p, b.box), rot: b.rot || 0, op: b.opacity ?? 100, crop: b.img.crop || null };
+    await wmSave(m);
+    b.wm = { ...b.wm, sig: wmSig({ ...b, tmask: null }) }; commit(p, "Marca de agua: usar como estándar");
+    toast("Listo: así es ahora la versión estándar. Para llevarla a las demás páginas: Marca de agua… → Poner en el capítulo.", false, 6000);
+  };
+  $("#wpOpen").onclick = openMarks;
+  $("#wpDel").onclick = () => deleteLayer();
+}
+
+// ---------- recortar la página ----------
+// S.crop = {page, rect: [x, y, ancho, alto] | null}. «keep»: rect es lo que queda (parte siendo la página entera);
+// «cut_y» / «cut_x»: rect es la franja que se quita, siempre de lado a lado.
+const cropMode = () => S.cropMode || "keep";
+function cropRect(p) {
+  if (!S.crop || S.crop.page !== p.id) S.crop = { page: p.id, rect: cropMode() === "keep" ? [0, 0, p.w, p.h] : null };
+  return S.crop.rect;
+}
+function cropDirty(p) {
+  const r = cropRect(p);
+  return !!r && (cropMode() !== "keep" || r[2] < p.w || r[3] < p.h);
+}
+// de dos esquinas cualesquiera a un rectángulo entero dentro de la página (la franja va de lado a lado)
+function cropNorm(p, x0, y0, x1, y1) {
+  const m = cropMode(), lim = (v, n) => clamp(Math.round(v), 0, n);
+  let [a, b, c, d] = [lim(Math.min(x0, x1), p.w), lim(Math.min(y0, y1), p.h), lim(Math.max(x0, x1), p.w), lim(Math.max(y0, y1), p.h)];
+  if (m === "cut_y") { a = 0; c = p.w; }
+  if (m === "cut_x") { b = 0; d = p.h; }
+  return [a, b, c - a, d - b];
+}
+// qué se toca: "n", "se"… (borde o esquina), "in" (dentro) o "" (fuera)
+function cropHit(p, x, y) {
+  const r = cropRect(p);
+  if (!r) return "";
+  const t = (S.coarse ? 22 : 9) / S.zoom, m = cropMode(), [a, b, w, h] = r, c = a + w, d = b + h;
+  if (x < a - t || x > c + t || y < b - t || y > d + t) return "";
+  const tx = Math.min(t, w / 3), ty = Math.min(t, h / 3);  // en un área chica queda lugar para tomarla por el medio
+  const v = m === "cut_x" ? "" : y < b + ty ? "n" : y > d - ty ? "s" : "";
+  const z = m === "cut_y" ? "" : x < a + tx ? "w" : x > c - tx ? "e" : "";
+  return v + z || "in";
+}
+function cropCursor(p, x, y) {
+  const q = cropHit(p, x, y);
+  return q === "in" ? (cropDirty(p) ? "move" : "crosshair") : q ? q + "-resize" : "crosshair";
+}
+function cropDown(p, x, y) {
+  let h = cropHit(p, x, y);
+  if (h === "in" && !cropDirty(p)) h = "";  // con la página entera, arrastrar por dentro dibuja el área
+  const r = cropRect(p);
+  drag = { crop: h || "new", x, y, r0: r ? r.slice() : null };
+}
+function cropMove(p, x, y) {
+  const d = drag, h = d.crop, r = d.r0;
+  if (h === "new") S.crop.rect = cropNorm(p, d.x, d.y, x, y);
+  else if (h === "in") {
+    const nx = clamp(Math.round(r[0] + x - d.x), 0, p.w - r[2]), ny = clamp(Math.round(r[1] + y - d.y), 0, p.h - r[3]);
+    S.crop.rect = [nx, ny, r[2], r[3]];
+  } else {
+    let [a, b, c, e] = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+    if (h.includes("w")) a = Math.min(a + x - d.x, c - 1);
+    if (h.includes("e")) c = Math.max(c + x - d.x, a + 1);
+    if (h.includes("n")) b = Math.min(b + y - d.y, e - 1);
+    if (h.includes("s")) e = Math.max(e + y - d.y, b + 1);
+    S.crop.rect = cropNorm(p, a, b, c, e);
+  }
+  cropInfo(); drawUI();
+}
+function cropUp(p, d) {
+  const r = S.crop && S.crop.rect;
+  if (d.crop === "new" && r && (r[2] * S.zoom < 8 || r[3] * S.zoom < 8)) S.crop.rect = d.r0;  // fue un toque, no un arrastre
+  cropInfo(); drawUI();
+}
+function cropSize(p) {
+  const r = cropRect(p), m = cropMode();
+  return !r ? [p.w, p.h] : m === "keep" ? [r[2], r[3]] : m === "cut_y" ? [p.w, p.h - r[3]] : [p.w - r[2], p.h];
+}
+function cropInfo() {
+  const p = curPage(), el = $("#cropInfo");
+  if (!el) return;
+  const dirty = !!p && cropDirty(p), n = p ? cropSize(p) : [0, 0];
+  el.textContent = !p ? "" : dirty ? `${p.w}×${p.h} → ${n[0]}×${n[1]}` : `${p.w}×${p.h}`;
+  $("#optCropGo").disabled = $("#optCropReset").disabled = !dirty;
+}
+function cropDraw(p, k) {
+  const r = cropRect(p), m = cropMode();
+  if (!r) return;
+  const [x, y, w, h] = r;
+  ox.setLineDash([]);
+  ox.fillStyle = "rgba(200,30,30,.5)";
+  if (m === "keep") { ox.beginPath(); ox.rect(0, 0, p.w, p.h); ox.rect(x, y, w, h); ox.fill("evenodd"); } else ox.fillRect(x, y, w, h);
+  ox.lineWidth = 3 * k; ox.strokeStyle = "rgba(0,0,0,.6)"; ox.strokeRect(x, y, w, h);
+  ox.lineWidth = 1.5 * k; ox.strokeStyle = "#fff"; ox.strokeRect(x, y, w, h);
+  const s = (S.coarse ? 9 : 5) * k, cx1 = x + w / 2, cy1 = y + h / 2;
+  const hs = [...(m !== "cut_x" ? [[cx1, y], [cx1, y + h]] : []), ...(m !== "cut_y" ? [[x, cy1], [x + w, cy1]] : []),
+    ...(m === "keep" ? [[x, y], [x + w, y], [x, y + h], [x + w, y + h]] : [])];
+  ox.fillStyle = "#fff"; ox.strokeStyle = "#3b8cff";
+  for (const [a, b] of hs) { ox.fillRect(a - s, b - s, 2 * s, 2 * s); ox.strokeRect(a - s, b - s, 2 * s, 2 * s); }
+}
+// cambia una página por otra en la lista (recortada o la de antes) y la abre
+async function swapPage(p, q) {
+  const i = S.pages.indexOf(p);
+  normalizeState(q); syncBase(q);
+  if (i >= 0) S.pages[i] = q; else S.pages.push(q);
+  clearTimeout(saveTimers[p.id]); delete saveTimers[p.id];
+  delete S.H[p.id]; delete S.H[q.id];
+  S.crop = null; S.sel = null;
+  await openPage(q.id);
+  if (S.tool === "crop") cropInfo();
+}
+async function cropApply() {
+  const p = curPage();
+  if (!p || !cropDirty(p)) return;
+  if (S.busy) return toast("Espera a que termine lo que se está haciendo.", true);
+  const m = cropMode(), r = cropRect(p).slice(), [x, y, w, h] = r;
+  const lost = p.state.bubbles.filter((b) => {  // su centro queda en lo que se quita
+    const cx1 = b.box[0] + b.box[2] / 2, cy1 = b.box[1] + b.box[3] / 2, inside = cx1 >= x && cx1 < x + w && cy1 >= y && cy1 < y + h;
+    return m === "keep" ? !inside : m === "cut_y" ? cy1 >= y && cy1 < y + h : cx1 >= x && cx1 < x + w;
+  }).length;
+  if (lost && !confirm(`${lost} texto(s) están en la parte que se quita y se irán con ella. ¿Recortar igual?`)) return;
+  try {
+    status("Recortando la página…", true);
+    await saveNow(p);
+    const res = await api(`/api/pages/${p.id}/crop`, { method: "POST", json: { mode: m, rect: r } });
+    await swapPage(p, res.page);
+    status("");
+    toast(`Página recortada: ${res.page.w}×${res.page.h} px. Ctrl+Z la devuelve como estaba.`, false, 5000);
+  } catch (e) { status(""); toast("No se pudo recortar: " + e.message, true); }
+}
+async function uncropPage(p) {
+  if (!p || !p.cropped) return;
+  if (S.busy) return toast("Espera a que termine lo que se está haciendo.", true);
+  if (!confirm("¿Volver a la página de antes del recorte?\n\nLo que hayas hecho en ella después de recortarla se pierde.")) return;
+  try {
+    clearTimeout(saveTimers[p.id]); delete saveTimers[p.id];
+    await (saveChain[p.id] || Promise.resolve());
+    const res = await api(`/api/pages/${p.id}/uncrop`, { method: "POST" });
+    await swapPage(p, res.page);
+    toast("La página volvió a como estaba antes del recorte.");
+  } catch (e) { toast(e.message, true); }
+}
 
 // ---------- exportar ----------
 async function exportPage(fmt = "png") {
@@ -4723,6 +5191,7 @@ async function mergeGroups(groups) {
       jobCheck();
       status(`Uniendo páginas (${done + 1}/${groups.length})…`, true);
       try {
+        for (const id of ids) { const q = S.pages.find((x) => x.id === id); if (q) await saveNow(q); }
         const r = await api("/api/pages/merge", { method: "POST", job: true, json: { ids, opts: langOpts() } });
         joined += r.joined; done++; last = r.page.id;
         if (r.warning) toast(r.warning, true, 7000);
@@ -4836,6 +5305,8 @@ async function exportAll(fmt, ext = "png") {
 
 // ---------- añadir páginas y proyectos ----------
 async function addFiles(files) {
+  const yo = [...files].filter((f) => /\.yoti$/i.test(f.name));  // un .yoti es un capítulo completo: se abre aparte
+  if (yo.length) { await yotiOpen(yo); files = [...files].filter((f) => !yo.includes(f)); }
   if (!files.length) return;
   const fd = new FormData();
   for (const f of files) fd.append("files", f);
@@ -4874,19 +5345,10 @@ async function loadProjects() {
   const has = (id) => id && S.projects.some((q) => q.id === id);
   const saved = localStorage.getItem("mt_project");
   S.project = has(S.project) ? S.project : has(saved) ? saved : r.current;
-  localStorage.setItem("mt_project", S.project);
-  const sel = $("#projSel");
-  sel.innerHTML = "";
-  const addGroup = (label, list) => {
-    if (!list.length) return;
-    const g = document.createElement("optgroup");
-    g.label = label;
-    for (const q of list) { const o = new Option(`${chapterLabel(q)} (${q.pages})`, q.id); o.setAttribute("translate", "no"); g.appendChild(o); }
-    sel.appendChild(g);
-  };
-  for (const ser of seriesSorted()) addGroup(`${ser.name} — ${SER_TYPES[ser.type] || "Serie"}`, chaptersOf(ser.id));
-  addGroup(S.series.length ? "Sin serie" : "Proyectos", chaptersOf(NO_SERIES));
-  sel.value = S.project;
+  if (!BG) localStorage.setItem("mt_project", S.project);
+  const q = S.projects.find((x) => x.id === S.project);
+  $("#projBtnName").textContent = q ? `${chapterLabel(q)} (${q.pages})` : "—";
+  if (projPop) buildProjPop();
   updateDocTab();
   if (!$("#libDlg").hidden) buildLibrary();
 }
@@ -4895,17 +5357,101 @@ async function reloadPages() {
   for (const p of S.pages) { normalizeState(p); syncBase(p); if (p.status === "work") p.status = "pending"; }
   S.H = {}; S.cur = null; S.sel = null;
   buildPageList();
+  await workLang();
   await openPage(S.pages[0]?.id || null);
+}
+// cada obra recuerda el idioma de su original (en el programa, para todos los dispositivos). Si nunca se eligió, se
+// deduce de lo ya leído: así, pasar de un manhwa a un manga no deja puesto el idioma del otro
+async function workLang() {
+  try {
+    const r = await api("/api/obra/idioma"), s = $("#srcLang");
+    if (!r.lang || s.value === r.lang || ![...s.options].some((o) => o.value === r.lang)) return;
+    s.value = r.lang; saveOpts(); checkOcrNeed();
+    toast(`Idioma del original: ${s.selectedOptions[0].textContent}`, false, 4000);
+  } catch (_) {}
+}
+async function saveWorkLang() {
+  saveOpts();
+  try { await api("/api/obra/idioma", { method: "PUT", json: { lang: $("#srcLang").value } }); } catch (e) { toast(e.message, true); }
 }
 async function openProject(id) {
   if (id === S.project) return true;
-  if (S.busy) { $("#projSel").value = S.project; toast("Espera a que termine la traducción.", true); return false; }
-  await api(`/api/projects/${id}/open`, { method: "POST" });
-  S.project = id; localStorage.setItem("mt_project", id);
+  if (S.busy) { toast("Espera a que termine la traducción.", true); return false; }
+  if (!BG) await api(`/api/projects/${id}/open`, { method: "POST" });
+  S.project = id; if (!BG) localStorage.setItem("mt_project", id);
   await loadProjects(); await reloadPages(); syncSoon();
   return true;
 }
-$("#projSel").onchange = () => openProject($("#projSel").value);
+// selector de capítulo: solo la serie abierta muestra sus capítulos; las demás, una línea cada una (se abren al tocarlas).
+// El buscador encuentra capítulos de cualquier serie («noa 12»)
+let projPop = null;  // {el, list, find, open: serie desplegada (null = ninguna)}
+function closeProjPop() {
+  if (!projPop) return;
+  document.removeEventListener("pointerdown", projPop.out, true);
+  projPop.el.remove(); projPop = null;
+  $("#projBtn").classList.remove("open");
+}
+function openProjPop() {
+  if (projPop) return closeProjPop();
+  const el = document.createElement("div"), cur = S.projects.find((x) => x.id === S.project);
+  el.className = "proj-pop";
+  el.innerHTML = `<input type="search" placeholder="Buscar serie o capítulo…" autocomplete="off" spellcheck="false"><div class="pp-list"></div>`;
+  document.body.appendChild(el);
+  projPop = { el, list: el.querySelector(".pp-list"), find: el.querySelector("input"), open: cur ? cur.series || NO_SERIES : NO_SERIES,
+    out: (e) => { if (!el.contains(e.target) && !$("#projBtn").contains(e.target)) closeProjPop(); } };
+  document.addEventListener("pointerdown", projPop.out, true);
+  $("#projBtn").classList.add("open");
+  const r = $("#projBtn").getBoundingClientRect(), w = Math.min(320, innerWidth - 16);
+  el.style.width = w + "px";
+  el.style.left = clamp(r.left, 8, innerWidth - w - 8) + "px";
+  const down = innerHeight - r.bottom, up = down < 360 && r.top > down;  // en la tablet el botón está abajo: se abre hacia arriba
+  if (up) el.style.bottom = innerHeight - r.top + 4 + "px"; else el.style.top = r.bottom + 4 + "px";
+  el.style.maxHeight = Math.min(640, (up ? r.top : down) - 16) + "px";
+  projPop.find.oninput = buildProjPop;
+  projPop.find.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") closeProjPop();
+    else if (e.key === "Enter") { const f = projPop.find.value.trim() && projPop.list.querySelector(".pp-ch"); if (f) f.click(); }
+  };
+  buildProjPop();
+  const on = projPop.list.querySelector(".pp-ch.on");
+  if (on) on.scrollIntoView({ block: "center" });
+  if (!S.coarse && !compact()) projPop.find.focus();  // en la tablet no se abre el teclado solo
+}
+function buildProjPop() {
+  const pp = projPop, words = pp.find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = seriesSorted().map((ser) => ({ id: ser.id, name: ser.name, chaps: chaptersOf(ser.id) }));
+  const loose = chaptersOf(NO_SERIES);
+  if (loose.length) groups.push({ id: NO_SERIES, name: "", chaps: loose });
+  pp.list.innerHTML = "";
+  const span = (cls, txt, raw) => { const e = document.createElement("span"); e.className = cls; e.textContent = txt; if (raw) e.setAttribute("translate", "no"); return e; };
+  for (const g of groups) {
+    const chaps = words.length ? g.chaps.filter((q) => { const t = `${g.name} ${chapterLabel(q)}`.toLowerCase(); return words.every((w) => t.includes(w)); }) : g.chaps;
+    if (words.length && !chaps.length) continue;
+    const open = !!words.length || pp.open === g.id;
+    const h = document.createElement("button");
+    h.className = "pp-ser" + (open ? " open" : "");
+    h.append(span("tw", open ? "▾" : "▸"), g.name ? span("nm", g.name, true) : span("nm", "Sin serie"), span("n", `${chaps.length} cap.`));
+    h.onclick = () => {
+      if (words.length) return;
+      pp.open = pp.open === g.id ? null : g.id;
+      buildProjPop();
+      const again = [...pp.list.querySelectorAll(".pp-ser")].find((x) => x.classList.contains("open"));
+      if (again) again.scrollIntoView({ block: "nearest" });
+    };
+    pp.list.appendChild(h);
+    if (!open) continue;
+    for (const q of chaps) {
+      const b = document.createElement("button");
+      b.className = "pp-ch" + (q.id === S.project ? " on" : "");
+      b.append(span("nm", chapterLabel(q), true), span("n", `${q.pages} pág.`));
+      b.onclick = () => { closeProjPop(); openProject(q.id); };
+      pp.list.appendChild(b);
+    }
+  }
+  if (!pp.list.children.length) pp.list.appendChild(span("pp-none", "Nada coincide con la búsqueda."));
+}
+$("#projBtn").onclick = openProjPop;
 
 // diálogo de capítulo (nuevo o existente)
 let projEdit = null;  // id del capítulo que se edita, o null si es nuevo
@@ -4982,7 +5528,7 @@ $("#projSave").onclick = async () => {
 };
 async function deleteProject(id) {
   const q = S.projects.find((x) => x.id === id);
-  if (!q || !confirm(`¿Borrar «${projTitle(q)}» con todas sus páginas y traducciones? No se puede deshacer.`)) return false;
+  if (!q || !confirm(`¿Borrar «${projTitle(q)}» con todas sus páginas y traducciones?\n\nQueda 30 días en Archivo → Papelera.`)) return false;
   if (S.busy && id === S.project) { toast("Espera a que termine la traducción.", true); return false; }
   await api(`/api/projects/${id}`, { method: "DELETE" });
   const wasCur = id === S.project;
@@ -5027,7 +5573,7 @@ $("#serDelete").onclick = async () => {
   const n = chaptersOf(ser.id).length;
   let withCh = false;
   if (n) {
-    withCh = confirm(`La serie tiene ${n} capítulo(s).\n\nAceptar: borrar TAMBIÉN los capítulos con sus páginas (no se puede deshacer).\nCancelar: conservarlos en «Sin serie».`);
+    withCh = confirm(`La serie tiene ${n} capítulo(s).\n\nAceptar: borrar TAMBIÉN los capítulos con sus páginas (quedan 30 días en la papelera).\nCancelar: conservarlos en «Sin serie».`);
     if (withCh && S.busy && chaptersOf(ser.id).some((q) => q.id === S.project)) return toast("Espera a que termine la traducción.", true);
   }
   const cur = S.project;
@@ -5073,7 +5619,7 @@ async function openFolders(path) {
     row.className = "fld-row " + e.type + (FLD.sel.has(e.rel) ? " on" : "");
     const done = e.imported.length ? `<span class="lib-tag fld-done" title="Ya está en la biblioteca: ${esc(e.imported.map((x) => x.label).join(", "))}">✓ ${esc(e.imported[0].label)}</span>` : "";
     row.innerHTML = `${pick ? `<input type="checkbox" ${FLD.sel.has(e.rel) ? "checked" : ""}>` : `<span class="ck"></span>`}
-      <span class="ic">${e.type === "dir" ? "📁" : e.kind === "zip" ? "🗜" : "🖼"}</span>
+      <span class="ic">${e.type === "dir" ? "📁" : e.kind === "yoti" ? "📦" : e.kind === "zip" ? "🗜" : "🖼"}</span>
       <span class="nm" translate="no">${esc(e.name)}</span>${done}
       <span class="lib-n">${e.type === "dir" ? (e.images ? `${e.images} imágenes` : "") : fmtSz(e.size)}</span>
       <span class="lib-n">${fmtDt(e.mtime)}</span>`;
@@ -5089,7 +5635,7 @@ async function openFolders(path) {
 function fldButtons() {
   const n = FLD.sel.size;
   $("#fldSel").textContent = n ? `${n} elegido(s): ${[...FLD.sel].map((x) => x.split("/").pop()).slice(0, 4).join(", ")}${n > 4 ? "…" : ""}` : "Marca uno o varios capítulos (puedes entrar a otras carpetas sin perder lo marcado).";
-  $("#fldNew").disabled = !n;
+  $("#fldNew").disabled = !n; $("#fldPrep").disabled = !n;
   $("#fldCurrent").disabled = !n || !S.project;
 }
 async function fldImport(mode) {
@@ -5114,8 +5660,10 @@ async function fldImport(mode) {
     toast(`${pages} página(s) añadidas al capítulo`);
   } else {
     await loadProjects();
+    if (r.done.some((x) => x.fonts)) return yotiDone(r.done);
     if (r.done.length) await openProject(r.done[0].id);
     toast(r.done.length === 1 ? `Capítulo creado con ${pages} página(s)` : `${r.done.length} capítulos creados (${pages} páginas). Se abrió el primero; los demás están en la Biblioteca.`, false, 6000);
+    return r.done;
   }
 }
 $("#fldClose").onclick = () => ($("#fldDlg").hidden = true);
@@ -5197,7 +5745,8 @@ $("#libFilter").oninput = buildLibrary;
 $("#libNewSeries").onclick = () => openSeries(null);
 $("#libNewChapter").onclick = () => { $("#libDlg").hidden = true; newProject(NO_SERIES); };
 async function clearAllPages() {
-  if (!S.pages.length || !confirm("¿Borrar TODAS las páginas de este proyecto y sus traducciones?")) return;
+  if (!S.pages.length || !confirm("¿Borrar TODAS las páginas de este proyecto y sus traducciones?\n\nQuedan 30 días en Archivo → Papelera.")) return;
+  await bkFlush();
   await api("/api/pages", { method: "DELETE" });
   S.pages = []; S.cur = null; S.H = {}; buildPageList(); openPage(null);
 }
@@ -5294,6 +5843,7 @@ function openSettings() {
   $("#cfgInpaint").value = S.cfgDraft.inpaint || "lama";
   $("#cfgLocalTr").value = S.cfgDraft.local_translator || "ai";
   $("#cfgBatch").value = S.cfgDraft.batch_pages || 4;
+  $("#cfgMem").value = String(S.cfgDraft.memory_max || 20);
   $("#cfgOcrEng").value = S.cfgDraft.ocr_engine || "auto";
   $("#cfgRefine").checked = !!S.cfgDraft.refine;
   $("#cfgSkipNumbers").checked = S.cfgDraft.skip_numbers !== false;
@@ -5347,7 +5897,7 @@ $("#cfgSave").onclick = async () => {
   readEngineFields();
   Object.assign(S.cfgDraft, { engine: $("#cfgEngine").value, extra: $("#cfgExtra").value, mode: $("#cfgMode").value,
     inpaint: $("#cfgInpaint").value, local_translator: $("#cfgLocalTr").value,
-    batch_pages: clamp(parseInt($("#cfgBatch").value, 10) || 4, 1, 10), refine: $("#cfgRefine").checked,
+    memory_max: +$("#cfgMem").value || 20, batch_pages: clamp(parseInt($("#cfgBatch").value, 10) || 4, 1, 10), refine: $("#cfgRefine").checked,
     ocr_engine: $("#cfgOcrEng").value, skip_numbers: $("#cfgSkipNumbers").checked,
     skip_credits: $("#cfgSkipCredits").checked, skip_profiles: $("#cfgSkipProfiles").checked,
     skip_repeated: $("#cfgSkipRepeated").checked, work_root: $("#cfgWorkRoot").value.trim().replace(/^"|"$/g, "") });
@@ -5526,6 +6076,7 @@ function openLayerCtx(e) {
     ["Bloquear transparencia (α)", "", () => toggleLock("alock"), () => pset, () => setLocked("alock")],
     ["Aislar capa", "Alt+clic", toggleIsolate, () => !!cs || !!isoOpts(p), () => !!isoOpts(p)],
     "-",
+    ["Acortar este texto (IA)…", "", () => openShorten([[p, selBubble(p)]]), () => { const b = k === "text" && selBubble(p); return !!(b && b.mode !== "box" && (b.text || "").trim()); }],
     ["Duplicar", "Ctrl+J", duplicateLayer, () => isLayer],
     ["Eliminar", "Supr", deleteLayer, () => isLayer],
   ];
@@ -6596,12 +7147,13 @@ function openNormSize(scope) {
   nszRender();
   $("#nszDlg").hidden = false;
 }
-function nszApply() {
+async function nszApply() {
   const T = +$("#nszTarget").value;
   if (!(T >= 4)) return toast("Escribe un tamaño objetivo (4 px o más).", true);
   const todo = NSZ.items.filter((x) => !x.manual);
   if (!todo.length) return toast("No hay textos para cambiar.");
   const pages = [...new Set(todo.map((x) => x.p))];
+  if (pages.length > 1) await verBefore("Antes de normalizar el tamaño de texto");
   for (const p of pages) hist(p);
   for (const { p, b, cur } of todo) {
     const sz = Math.max(4, Math.round((T * p.w) / NSZ.refW));
@@ -6628,14 +7180,15 @@ function openTexts() {
   txtRender();
   $("#txtDlg").hidden = false;
 }
-function txtApply() {
+async function txtApply() {
   const pl = txtPlan();
   if (pl.plain && pl.count !== pl.N) return toast("Las líneas no coinciden con los textos: numéralas como los originales.", true);
   if (pl.extra.length && !confirm(`Hay números que no existen en la lista (${txtNums(pl.extra)}); esos se ignoran. ¿Aplicar el resto?`)) return;
   if (!pl.changes.length) return toast("No hay traducciones nuevas o distintas para aplicar.");
   const pages = [...new Set(pl.changes.map((c) => c.it.p))];
+  if (pages.length > 1) await verBefore("Antes de pegar traducciones");
   for (const p of pages) hist(p);
-  for (const { it, t } of pl.changes) it.b.text = t;
+  for (const { it, t } of pl.changes) { it.b.text = t; aiNote(it.b); }
   for (const p of pages) {
     if (p.status === "detected" || p.status === "done") p.status = hasPending(p) ? "detected" : "done";
     commit(p, "Pegar traducciones");
@@ -6687,12 +7240,25 @@ const MENUS = [
     ["Exportar página con capas (.psd)", "Ctrl+Alt+E", exportPsd, hasPage],
     ["Exportar todo con capas (.zip de PSD)", "", () => exportAll("zip", "psd"), () => S.pages.length > 0],
     "-",
+    ["Guardar una versión ahora…", "", () => verNow(), () => S.pages.length > 0],
+    ["Versiones anteriores…", "", () => openVersions()],
+    ["Papelera…", "", () => openTrash()],
+    "-",
+    ["Guardar el capítulo en un archivo (.yoti)", "", () => yotiSave(), () => S.pages.length > 0],
+    ["Guardar la serie en un archivo (.yoti)", "", () => yotiSave(true), () => !!(S.projects.find((x) => x.id === S.project) || {}).series],
+    ["Abrir un archivo .yoti…", "", () => $("#yotiInput").click()],
+    ["Copias automáticas…", "", () => openBackups()],
+    "-",
     ["Borrar todas las páginas…", "", clearAllPages, () => S.pages.length > 0],
     ["Configuración…", "", openSettings],
   ]],
   ["Editar", [
     ["Deshacer", "Ctrl+Z", undo, () => hasPage() && hist(curPage()).idx > 0],
     ["Rehacer", "Ctrl+Mayús+Z", redo, () => hasPage() && hist(curPage()).idx < hist(curPage()).list.length - 1],
+    "-",
+    ["Buscar y reemplazar…", "Ctrl+F", () => openFind(), hasPage],
+    ["Lo que aprende de tus correcciones…", "", () => openLearn(), () => !!(S.projects.find((x) => x.id === S.project) || {}).series],
+    ["Revisar la coherencia de la serie…", "", () => openCoherence(), () => !!(S.projects.find((x) => x.id === S.project) || {}).series],
     "-",
     ["Duplicar capa", "Ctrl+J", duplicateLayer, hasLayer],
     ["Eliminar capa", "Supr", deleteLayer, hasLayer],
@@ -6712,6 +7278,10 @@ const MENUS = [
     ["Colores por defecto", "D", () => { prefs.fg = "#000000"; prefs.bg = "#ffffff"; savePrefs(); syncSwatches(); }],
   ]],
   ["Imagen", [
+    ["Preparar capítulo (todo en orden)…", "", () => openPrep()],
+    ["Revisar el capítulo (lo que conviene mirar)…", "", () => openReview(), () => S.pages.length > 0],
+    ["Acortar los textos que no entran en su globo (IA)…", "", () => openShorten(), () => S.pages.length > 0],
+    "-",
     ["Detectar textos de la página (sin traducir)", "Ctrl+Mayús+D", detectCurrent, hasPage],
     ["Detectar textos de todas las páginas", "", detectAll, () => S.pages.length > 0],
     ["Traducir página", "Ctrl+Intro", translateCurrent, hasPage],
@@ -6722,6 +7292,9 @@ const MENUS = [
     ["Unir páginas (globos cortados entre páginas)…", "", () => openCutDlg(), () => S.pages.length > 1],
     ["Leer las cajas vacías del capítulo", "", () => { const l = unreadIn(S.pages); if (confirm(`¿Leer las ${l.length} cajas que el OCR no pudo leer, con ${prefs.reader === "ocr" ? "el OCR local" : "la IA"}?`)) readUnread(l); }, () => unreadIn(S.pages).length > 0],
     ["Separar la página unida", "", () => splitPage(curPage()), () => !!(curPage() && isMerged(curPage()))],
+    ["Marca de agua…", "", () => openMarks(), hasPage],
+    ["Recortar la página…", "", () => setTool("crop"), hasPage],
+    ["Deshacer el recorte de la página", "", () => uncropPage(curPage()), () => !!(curPage() && curPage().cropped)],
     ["Omitir esta página al traducir", "", () => toggleSkip(curPage()), hasPage, () => !!(curPage() && curPage().skip)],
     "-",
     ["Ver original / ver traducción", "C", toggleOrig, hasPage, () => S.showOrig],
@@ -7080,7 +7653,7 @@ $("#btnFull").onclick = toggleFullscreen;
 $("#coFull").onclick = toggleFullscreen;
 
 const KEYS_COMMON = [
-  ["C", "Ver el original / volver a la traducción"], ["Ctrl+R", "Seleccionar con un rectángulo"], ["Ctrl+A / Ctrl+Mayús+A", "Seleccionar todo / quitar la selección"],
+  ["Ctrl+F", "Buscar y reemplazar (página, capítulo o toda la serie)"], ["C", "Ver el original / volver a la traducción"], ["Ctrl+R", "Seleccionar con un rectángulo"], ["Ctrl+A / Ctrl+Mayús+A", "Seleccionar todo / quitar la selección"],
   ["Mayús / Alt al empezar (Seleccionar)", "Añadir a la selección / quitarle"], ["Ctrl+C / Ctrl+X / Ctrl+V", "Copiar / cortar / pegar (con una selección: solo lo marcado, y se pega como capa nueva)"],
   ["Supr (con selección)", "Borrar lo marcado en la capa de pintura"], ["Ctrl+T (con selección)", "Transformar solo lo marcado"],
   ["Ctrl+G / Ctrl+Alt+G", "Agrupar las capas elegidas / desagrupar"], ["Ctrl+clic · Mayús+clic (panel de capas)", "Elegir varias capas a la vez"],
@@ -7160,7 +7733,7 @@ document.addEventListener("keydown", (e) => {
   const ae = document.activeElement;
   const typing = ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && !["range", "checkbox", "color", "button"].includes(ae.type);
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-  const dlgs = ["#serDlg", "#projDlg", "#txtDlg", "#libDlg", "#brushDlg", "#settings", "#keysDlg", "#lanDlg", "#ocrDlg"].map((q) => $(q)).filter((d) => !d.hidden);
+  const dlgs = ["#shoDlg", "#lrnDlg", "#revDlg", "#prpDlg", "#cohDlg", "#verDlg", "#binDlg", "#bakDlg", "#serDlg", "#projDlg", "#txtDlg", "#libDlg", "#brushDlg", "#settings", "#keysDlg", "#lanDlg", "#ocrDlg"].map((q) => $(q)).filter((d) => !d.hidden);
   if (dlgs.length) {
     if (e.key === "Escape") dlgs[0].hidden = true;  // cierra solo el de más arriba
     else if (e.key === "Enter" && !e.shiftKey && ae && ae.tagName === "INPUT" && ae.type === "text") {
@@ -7231,6 +7804,10 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.key === "5") rotateView(0, undefined, undefined, true); else rotateView(e.key === "4" ? -15 : 15);
     return;
+  }
+  if (S.tool === "crop" && p) {
+    if (e.key === "Enter") { e.preventDefault(); cropApply(); return; }
+    if (e.key === "Escape") { if (cropDirty(p)) { S.crop = null; cropInfo(); drawUI(); } else setTool("move"); return; }
   }
   if (S.poly) {  // contorno por puntos a medio hacer
     if (e.key === "Escape") { S.poly = null; drawUI(); status("Contorno cancelado", false, 1500); return; }
@@ -7365,8 +7942,8 @@ $("#rotInput").onchange = (e) => { const v = parseFloat(e.target.value.replace("
 $("#rotInput").onkeydown = (e) => e.stopPropagation();
 $("#rotInput").onfocus = (e) => e.target.select();
 $("#rotReset").onclick = () => rotateView(0, undefined, undefined, true);
-function saveOpts() { localStorage.setItem("mt_opts", JSON.stringify({ ...langOpts(), ctx: $("#optCtx").checked })); }
-["#srcLang", "#tgtLang", "#optSfx", "#optBg", "#optCtx"].forEach((s) => ($(s).onchange = saveOpts));
+function saveOpts() { if (!BG) localStorage.setItem("mt_opts", JSON.stringify({ ...langOpts(), ctx: $("#optCtx").checked })); }
+["#srcLang", "#tgtLang", "#optSfx", "#optBg", "#optCtx", "#optMem", "#optLearn"].forEach((s) => ($(s).onchange = saveOpts));
 
 // ---------- idiomas y OCR: qué hace falta para leer cada idioma, y ayuda para instalarlo ----------
 // Japonés: manga-ocr (viene con el programa). Los demás, en modo local y en «Leer zona» con OCR: el OCR de
@@ -7531,7 +8108,7 @@ $("#ocrUseAi").onclick = async () => {
   } catch (e) { toast(e.message, true); }
 };
 $("#cfgOcrLink").onclick = (e) => { e.preventDefault(); openOcr($("#srcLang").value); };
-$("#srcLang").addEventListener("change", () => checkOcrNeed());
+$("#srcLang").addEventListener("change", () => { checkOcrNeed(); saveWorkLang(); });
 
 // ---------- inicio ----------
 async function init() {
@@ -7560,6 +8137,7 @@ async function init() {
   $("#tgtLang").value = saved.target || "es";
   $("#optSfx").checked = !!saved.sfx; $("#optBg").checked = !!saved.bg_text;
   if (saved.ctx === false) $("#optCtx").checked = false;
+  $("#optMem").checked = !!saved.memory; $("#optLearn").checked = !!saved.learn;
   for (const [k, v] of Object.entries(S.engines)) $("#cfgEngine").add(new Option(v, k));
   // las cuatro variantes de Comic Neue (normal, negrita y sus cursivas): sin la normal, quitar la negrita no cambiaba nada
   try {
@@ -7573,6 +8151,7 @@ async function init() {
   S.pages = await api("/api/pages");
   for (const p of S.pages) { normalizeState(p); syncBase(p); if (p.status === "work") p.status = "pending"; }
   buildPageList(); renderWho();
+  await workLang();
   await openPage(S.pages[0]?.id || null);
   if (!S.cfg.engines[S.cfg.engine]?.key && S.cfg.engine !== "ollama" && S.cfg.engine !== "chatgpt") setTimeout(() => toast("Primero abre ⚙ Configuración y pega tu API key."), 600);
   setTimeout(checkOcrNeed, 1200);
@@ -7701,7 +8280,7 @@ async function syncTick() {
     const p = curPage(), sb = p && selBubble(p);
     const r = await api("/api/sync", { method: "POST", json: { since: SYNC.since, page: S.cur || null, sel: sb ? sb.id : null,
       editing: !!(sb && document.activeElement && document.activeElement.closest && document.activeElement.closest("#props")),
-      name: u.name, color: u.color, user: u.id } });
+      name: u.name, color: u.color, user: u.id, bg: BG } });
     const first = SYNC.since < 0;
     const sig0 = JSON.stringify(SYNC.users.map((o) => [o.id, o.page, o.color, o.name]));
     SYNC.since = r.rev; SYNC.users = r.users || []; SYNC.elsewhere = r.elsewhere || [];
@@ -7777,4 +8356,4 @@ function openUserDlg(first = false) {
   $("#userName").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); done(); } e.stopPropagation(); };
   $("#userCancel").onclick = (e) => { e.preventDefault(); dlg.hidden = true; };
 }
-init().catch((e) => toast("Error al iniciar: " + e.message, true));
+init().then(() => { if (BG) prpWorker(); }).catch((e) => { toast("Error al iniciar: " + e.message, true); if (BG) parent.postMessage({ prp: "fin", res: [], fail: e.message }, location.origin); });

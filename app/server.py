@@ -27,10 +27,13 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).parent))
 import addons  # noqa: E402  sistema de complementos
 import brushes  # noqa: E402
+import buscar  # noqa: E402  buscar y reemplazar en toda la serie
 import cleaner  # noqa: E402
 import docs  # noqa: E402  manual y API para desarrolladores
 import lama  # noqa: E402
 import llm  # noqa: E402
+import memoria  # noqa: E402  coherencia de la serie y referencia de otros capítulos para la IA
+import respaldo  # noqa: E402  versiones, papelera, .yoti y copias automáticas
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
@@ -77,6 +80,11 @@ def _write_json(path, data):
     _replace(tmp, path)
 
 
+def _page_count(d):
+    ps = _read_json(d / "pages.json", [])
+    return {"pages": len(ps), "left": sum(1 for p in ps if not p.get("skip") and p.get("status") in ("pending", "err", None))}  # left: sin detectar
+
+
 def list_projects():
     out = []
     for pid, d in _rescan():
@@ -85,7 +93,7 @@ def list_projects():
             out.append({"id": pid, "folder": d.relative_to(PROJECTS).as_posix(), "name": meta.get("name", d.name), "glossary": meta.get("glossary", ""),
                         "created": meta.get("created", 0), "series": meta.get("series") or None,
                         "chapter": meta.get("chapter", ""), "reading": meta.get("reading", ""), "source": meta.get("source", ""),
-                        "pages": len(_read_json(d / "pages.json", []))})
+                        **_page_count(d)})
     return sorted(out, key=lambda p: p["created"])
 
 
@@ -321,10 +329,15 @@ def _active_users():
         return {k: dict(u) for k, u in USERS.items()}
 
 
-def _locks(proj, pid, users=None):
-    """{globo: cliente} que lo tiene: el primero que lo seleccionó."""
+def _locks(proj, pid, users=None, me=""):
+    """{globo: cliente} que lo tiene: el primero que lo seleccionó. A quien prepara el capítulo en segundo plano (bg) no
+    lo frenan los textos que tiene elegidos su propia persona en la ventana de al lado."""
     out = {}
-    for k, u in sorted((users or _active_users()).items(), key=lambda kv: kv[1].get("sel_t", 0)):
+    users = users or _active_users()
+    own = (users.get(me) or {}).get("user") if (users.get(me) or {}).get("bg") else ""
+    if own:
+        users = {k: u for k, u in users.items() if u.get("user") != own}
+    for k, u in sorted(users.items(), key=lambda kv: kv[1].get("sel_t", 0)):
         if u.get("project") == proj and u.get("page") == pid and u.get("sel"):
             out.setdefault(u["sel"], k)
     return out
@@ -398,10 +411,7 @@ def _raster_prune(pid, refs):
         drop = files[RASTER_KEEP:] if lid in used else [f for f in files if f.stat().st_mtime < old]
         for f in drop:
             if f.name not in refs:
-                try:
-                    f.unlink()
-                except OSError:
-                    pass
+                respaldo.discard(proj_dir(), f)
 
 
 def index_path():
@@ -625,6 +635,8 @@ def save_index(pages):
     dump = lambda p: json.dumps(p, ensure_ascii=False, sort_keys=True)  # noqa: E731
     old = load_index()
     before = {p.get("id"): dump(p) for p in old}
+    if old:
+        respaldo.autosave(current_project(), idx.parent, old, idx.stat().st_mtime)
     tmp = idx.with_suffix(".tmp")
     tmp.write_text(json.dumps(pages, ensure_ascii=False), "utf-8")
     _replace(tmp, idx)
@@ -869,28 +881,385 @@ def delete_page(pid: str):
         pages = load_index()
         keep = [p for p in pages if p["id"] != pid]
         gone = [p for p in pages if p["id"] == pid]
+        if gone:
+            respaldo.trash_pages([(i, p) for i, p in enumerate(pages) if p["id"] == pid])
         save_index(keep)
     for p in gone:
-        try:
-            page_path(p).unlink()
-        except Exception:
-            pass
-        for f in [*patches_dir().glob(f"{pid}_*"), *patches_dir().glob(f"e_{pid}_*"), *patches_dir().glob(f"m_{pid}_*"),
-                  *raster_dir().glob(f"{pid}_*")]:
-            try:
-                f.unlink()
-            except Exception:
-                pass
+        while p:  # la página y, si estaba recortada, las de antes de cada recorte
+            before = _crop_before(p)
+            _drop_page_files(p)
+            p = before
     return {"ok": True}
+
+
+def _drop_page_files(p):
+    """Saca de uso lo que es solo de esta página: su imagen, sus parches y sus capas de píxeles (ver respaldo.discard)."""
+    pid = p["id"]
+    for f in [page_path(p), _crop_file(pid), *patches_dir().glob(f"{pid}_*"), *patches_dir().glob(f"e_{pid}_*"),
+              *patches_dir().glob(f"m_{pid}_*"), *raster_dir().glob(f"{pid}_*")]:
+        if f.is_file():
+            respaldo.discard(proj_dir(), f)
+
+
+# ---------- marcas de agua ----------
+# Las marcas del usuario (imagen + cómo va por defecto) valen para todos los capítulos: data/marcas/marcas.json.
+# En cada página la marca es un elemento más del estado (una caja con «img»), así que cada una se cambia por separado.
+MARKS = DATA / "marcas"
+MARK_MAX = 2000  # lado máximo de la imagen guardada, en px
+
+
+def _marks():
+    try:
+        d = json.loads((MARKS / "marcas.json").read_text("utf-8"))
+        return [m for m in d if isinstance(m, dict) and m.get("id")] if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+@app.get("/api/marcas")
+def list_marks():
+    return {"marks": _marks()}
+
+
+@app.post("/api/marcas")
+async def add_mark(file: UploadFile = File(...), name: str = Form("")):
+    """Guarda una marca nueva. Los bordes totalmente transparentes se quitan, para que la posición calce bien."""
+    data = await file.read()
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+        im = im.convert("RGBA")
+    except Exception:
+        raise HTTPException(400, "Imagen inválida")
+    bb = im.getchannel("A").getbbox()
+    if not bb:
+        raise HTTPException(400, "La imagen es totalmente transparente")
+    im = im.crop(bb)
+    im.thumbnail((MARK_MAX, MARK_MAX), Image.LANCZOS)
+    mid = uuid.uuid4().hex[:12]
+    m = {"id": mid, "name": (name or Path(file.filename or "Marca").stem)[:80], "url": f"/data/marcas/{mid}.png",
+         "w": im.width, "h": im.height, "std": {}}
+    with LOCK:
+        im.save(MARKS / f"{mid}.png", "PNG")
+        _write_json(MARKS / "marcas.json", _marks() + [m])
+    return m
+
+
+@app.put("/api/marcas/{mid}")
+def edit_mark(mid: str, body: dict = Body(...)):
+    with LOCK:
+        ms = _marks()
+        m = next((q for q in ms if q["id"] == mid), None)
+        if m is None:
+            raise HTTPException(404, "Esa marca ya no existe")
+        if isinstance(body.get("name"), str) and body["name"].strip():
+            m["name"] = body["name"].strip()[:80]
+        if isinstance(body.get("std"), dict):
+            m["std"] = body["std"]
+        _write_json(MARKS / "marcas.json", ms)
+    return m
+
+
+@app.delete("/api/marcas/{mid}")
+def delete_mark(mid: str):
+    """La saca de la lista. La imagen queda en el disco: las páginas que ya la tienen la siguen usando."""
+    with LOCK:
+        _write_json(MARKS / "marcas.json", [q for q in _marks() if q["id"] != mid])
+    return {"ok": True}
+
+
+# ---------- recortar una página ----------
+# Recortar crea una página nueva (otro id) en el lugar de la anterior, con lo que tenía corrido a su nuevo sitio.
+# La de antes no se borra: queda entera en recortes/<id nuevo>.json, para «Deshacer el recorte».
+CROP_MIN = 32  # lado mínimo de lo que queda, en px
+
+
+def _crop_file(pid):
+    return proj_dir() / "recortes" / f"{pid}.json"
+
+
+def _crop_before(p):
+    """La página tal como estaba antes de recortarla, o None."""
+    try:
+        d = json.loads(_crop_file(p["id"]).read_text("utf-8"))
+        return d if isinstance(d, dict) and d.get("id") and d.get("file") else None
+    except (OSError, ValueError):
+        return None
+
+
+class _Crop:
+    """Un recorte: deja solo un área («keep») o quita una franja y junta los dos lados («cut_x», «cut_y»)."""
+
+    def __init__(self, mode, rect, W, H):
+        x, y, w, h = rect
+        self.mode, self.W, self.H = mode, W, H
+        if mode == "keep":
+            self.x, self.y, self.nw, self.nh = x, y, w, h
+        else:
+            self.a, self.b = (x, x + w) if mode == "cut_x" else (y, y + h)
+            n = self.b - self.a
+            self.nw, self.nh = (W - n, H) if mode == "cut_x" else (W, H - n)
+
+    def _m(self, v):  # posición nueva en el eje de la franja: lo de adentro cae en la unión
+        return v if v <= self.a else max(self.a, v - (self.b - self.a))
+
+    def image(self, im, x=0, y=0, sx=1.0, sy=1.0):
+        """La imagen recortada. x, y, sx, sy: dónde está puesta en la página y cuántos px suyos hay por px de página."""
+        if self.mode == "keep":
+            return im.crop((self.x, self.y, self.x + self.nw, self.y + self.nh))
+        o, k, size = (x, sx, im.width) if self.mode == "cut_x" else (y, sy, im.height)
+        a, b = (min(size, max(0, round((v - o) * k))) for v in (self.a, self.b))
+        if b <= a:
+            return im
+        if size - (b - a) < 1:
+            return None
+        if self.mode == "cut_x":
+            out = Image.new(im.mode, (size - (b - a), im.height))
+            out.paste(im.crop((0, 0, a, im.height)), (0, 0))
+            out.paste(im.crop((b, 0, size, im.height)), (a, 0))
+        else:
+            out = Image.new(im.mode, (im.width, size - (b - a)))
+            out.paste(im.crop((0, 0, im.width, a)), (0, 0))
+            out.paste(im.crop((0, b, im.width, size)), (0, a))
+        return out
+
+    def rect(self, r):
+        x, y, w, h = r
+        if self.mode == "keep":
+            return [x - self.x, y - self.y, w, h]
+        if self.mode == "cut_x":
+            return [self._m(x), y, self._m(x + w) - self._m(x), h]
+        return [x, self._m(y), w, self._m(y + h) - self._m(y)]
+
+    def gone(self, cx, cy):
+        """¿Ese punto queda fuera de la página nueva?"""
+        if self.mode == "keep":
+            return not (self.x <= cx < self.x + self.nw and self.y <= cy < self.y + self.nh)
+        return self.a <= (cx if self.mode == "cut_x" else cy) < self.b
+
+    def patch(self, d, nid):
+        """Un parche {x, y, w, h, url} en su nuevo lugar; si la franja lo parte, se guarda otra imagen sin ella."""
+        if not isinstance(d, dict) or not all(_num(d.get(k)) for k in "xywh"):
+            return d
+        x, y, w, h = (float(d[k]) for k in "xywh")
+        nx, ny, nw, nh = self.rect([x, y, w, h])
+        if self.mode == "keep":
+            if nx >= self.nw or ny >= self.nh or nx + w <= 0 or ny + h <= 0:
+                return None
+            return {**d, "x": nx, "y": ny}
+        if nw < 1 or nh < 1:
+            return None
+        if abs(nw - w) < 0.5 and abs(nh - h) < 0.5:
+            return {**d, "x": nx, "y": ny}
+        f = patches_dir() / Path(str(d.get("url") or "").split("?")[0]).name
+        if not f.is_file():
+            return None
+        im = Image.open(f)
+        im.load()
+        out = self.image(im, x, y, im.width / w, im.height / h)
+        if out is None:
+            return None
+        name = f"e_{nid}_{uuid.uuid4().hex[:8]}.png"
+        out.save(patches_dir() / name, "PNG", compress_level=3)
+        return {**d, "x": nx, "y": ny, "w": nw, "h": nh, "url": f"{proj_url()}/patches/{name}"}
+
+    def bubble(self, b, nid):
+        """El texto en su nuevo lugar, o None si su centro quedó en lo recortado."""
+        import copy
+        r = _bbox(b.get("box")) or _bbox(b.get("src"))
+        if not r or self.gone(r[0] + r[2] / 2, r[1] + r[3] / 2):
+            return None
+        if self.mode == "keep":
+            q = _shift_bubble(b, -self.x, -self.y)
+        else:
+            q = copy.deepcopy(b)
+            sh, at = q.get("shape"), _shift_rect(q.get("shapeAt"), 0, 0)
+            for k in ("src", "box"):
+                if _bbox(q.get(k)):
+                    q[k] = self.rect(_bbox(q[k]))
+            if [round(v) for v in q["box"][2:4]] != [round(v) for v in r[2:4]]:
+                q.pop("shape", None)  # la franja pasó por el texto: la forma del globo ya no calza
+                q.pop("shapeAt", None)
+            elif isinstance(sh, dict) and at:
+                n = -(self.b - self.a) if (r[0] if self.mode == "cut_x" else r[1]) >= self.b else 0
+                one = _shift_bubble({"shape": sh, "shapeAt": at}, *((n, 0) if self.mode == "cut_x" else (0, n)))
+                q.update(one)
+        for k in ("patch",):
+            if b.get(k):
+                q[k] = self.patch(b[k], nid)
+        for k in ("patchOrig", "xpatch"):
+            if isinstance(b.get(k), list):
+                q[k] = [d for d in (self.patch(d, nid) for d in b[k]) if d]
+        if b.get("img"):  # marca de agua: se corre, pero nunca se deforma
+            c0 = [r[0] + r[2] / 2, r[1] + r[3] / 2, 0, 0]
+            c1 = self.rect(c0)
+            q["box"] = [r[0] + c1[0] - c0[0], r[1] + c1[1] - c0[1], r[2], r[3]]
+            return q
+        if self.mode == "keep" and not q.get("rot"):  # la caja no puede quedar fuera de la hoja nueva
+            x, y, w, h = _bbox(q["box"])
+            x0, y0 = (0 if r[0] >= 0 else x) if x < 0 else x, (0 if r[1] >= 0 else y) if y < 0 else y
+            x1 = self.nw if x + w > self.nw and r[0] + r[2] <= self.W else x + w
+            y1 = self.nh if y + h > self.nh and r[1] + r[3] <= self.H else y + h
+            if [x0, y0, x1, y1] != [x, y, x + w, y + h] and x1 - x0 >= 12 and y1 - y0 >= 12:
+                q["box"] = [x0, y0, x1 - x0, y1 - y0]
+                q.pop("shape", None)
+                q.pop("shapeAt", None)
+        return q
+
+    def strokes(self, st, nid):
+        """El trazo en su nuevo lugar. Si la franja lo cruza, queda en pedazos: uno a cada lado de la unión."""
+        if st.get("type") == "patch":
+            d = self.patch(st, nid)
+            return [d] if d else []
+        if self.mode == "keep" or not isinstance(st.get("pts"), list):
+            return [_shift_stroke(st, -getattr(self, "x", 0), -getattr(self, "y", 0))]
+        ax = 0 if self.mode == "cut_x" else 1
+        side = lambda v: -1 if v < self.a else 1 if v >= self.b else 0  # noqa: E731
+        runs, cur, prev = [], [], None
+
+        def edge(p, q, lim):  # el punto donde el trazo entra o sale de la franja
+            t = (lim - p[ax]) / ((q[ax] - p[ax]) or 1)
+            return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, *p[2:]]
+        for q in st["pts"]:
+            if not (isinstance(q, list) and len(q) >= 2):
+                continue
+            s = side(q[ax])
+            if prev is not None and side(prev[ax]) != s:
+                sp = side(prev[ax])
+                if sp:
+                    cur.append(edge(prev, q, self.a if sp < 0 else self.b))
+                    runs.append(cur)
+                cur = [edge(prev, q, self.a if s < 0 else self.b)] if s else []
+            if s:
+                cur.append(q)
+            prev = q
+        if cur:
+            runs.append(cur)
+        out = []
+        for run in runs:
+            pts = []
+            for q in run:
+                q = list(q)
+                q[ax] = self._m(q[ax])
+                pts.append(q)
+            n = {**st, "pts": pts}
+            if isinstance(st.get("craftSymmetry"), dict):
+                n["craftSymmetry"] = dict(st["craftSymmetry"])
+                k = "x" if ax == 0 else "y"
+                if _num(n["craftSymmetry"].get(k)):
+                    n["craftSymmetry"][k] = self._m(n["craftSymmetry"][k])
+            out.append(n)
+        return out
+
+    def parts(self, parts):
+        """Las páginas originales de una página unida, con lo que queda de cada una."""
+        out = []
+        for q in parts:
+            x, y, w, h = self.rect([q["dx"], q["y"], q["w"], q["h"]])
+            x0, y0, x1, y1 = max(0, x), max(0, y), min(self.nw, x + w), min(self.nh, y + h)
+            if x1 - x0 >= 1 and y1 - y0 >= 1:
+                out.append({**q, "dx": int(x0), "y": int(y0), "w": int(x1 - x0), "h": int(y1 - y0)})
+        return out
+
+
+@app.post("/api/pages/{pid}/crop")
+def crop_page(pid: str, body: dict = Body(...)):
+    """Recorta la página. mode: «keep» deja solo rect; «cut_y» quita la franja de rect a todo lo ancho y junta lo de
+    arriba con lo de abajo; «cut_x» la quita a todo lo alto y junta izquierda y derecha. rect: [x, y, ancho, alto]."""
+    mode, r = body.get("mode") or "keep", _bbox(body.get("rect"))
+    if mode not in ("keep", "cut_x", "cut_y") or not r:
+        raise HTTPException(400, "Recorte inválido")
+    with LOCK:
+        pages = load_index()
+        k = next((i for i, q in enumerate(pages) if q["id"] == pid), None)
+        if k is None:
+            raise HTTPException(404, "Página no encontrada")
+        p = pages[k]
+        im = Image.open(page_path(p))
+        im.load()
+        W, H = im.size
+        x0, y0 = max(0, round(r[0])), max(0, round(r[1]))
+        x1, y1 = min(W, round(r[0] + r[2])), min(H, round(r[1] + r[3]))
+        if mode == "cut_x":
+            y0, y1 = 0, H
+        elif mode == "cut_y":
+            x0, x1 = 0, W
+        if x1 <= x0 or y1 <= y0:
+            raise HTTPException(400, "Recorte inválido")
+        c = _Crop(mode, (x0, y0, x1 - x0, y1 - y0), W, H)
+        if min(c.nw, c.nh) < CROP_MIN:
+            raise HTTPException(400, f"Quedaría demasiado chica: deja al menos {CROP_MIN} px por lado")
+        if (c.nw, c.nh) == (W, H):
+            raise HTTPException(400, "No hay nada que recortar")
+        nid = uuid.uuid4().hex[:12]
+        if im.mode not in ("RGB", "RGBA", "L"):
+            im = im.convert("RGBA" if "transparency" in im.info else "RGB")
+        out = c.image(im)
+        jpg = Path(p["file"]).suffix.lower() in (".jpg", ".jpeg")
+        fname = nid + (".jpg" if jpg else ".png")
+        if jpg:
+            out.convert("RGB").save(pages_dir() / fname, "JPEG", quality=95, subsampling=0)
+        else:
+            out.save(pages_dir() / fname, "PNG", compress_level=3)
+        st = p.get("state") or {}
+        bubbles = [c.bubble(b, nid) for b in st.get("bubbles") or []]
+        paint = []
+        for l in st.get("paint") or []:
+            l = dict(l) if isinstance(l, dict) else l
+            if isinstance(l, dict) and l.get("kind") == "raster" and l.get("px") and _RASTER_ID.match(str(l.get("id", ""))):
+                f = raster_dir() / f"{pid}_{l['id']}_{l['px']}.png"
+                if f.exists():
+                    lay = Image.open(f)
+                    lay.load()
+                    l["px"] = uuid.uuid4().hex[:12]
+                    c.image(lay.convert("RGBA")).save(raster_dir() / f"{nid}_{l['id']}_{l['px']}.png", "PNG", compress_level=3)
+            paint.append(l)
+        page = {**p, "id": nid, "file": fname, "w": c.nw, "h": c.nh, "cropped": True,
+                "state": {**st, "bubbles": [b for b in bubbles if b], "paint": paint,
+                          "strokes": [n for t in st.get("strokes") or [] for n in c.strokes(t, nid)]}}
+        if _parts(p):
+            parts = c.parts(_parts(p))
+            page["parts"] = parts
+            if len(parts) < 2:  # quedó una sola de las páginas unidas
+                page.pop("parts")
+                if parts:
+                    page["name"] = parts[0].get("name") or page["name"]
+        f = _crop_file(nid)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(p, ensure_ascii=False), "utf-8")
+        pages[k] = page
+        save_index(pages)
+    return {"page": public(page), "removed": sum(1 for b in bubbles if not b)}
+
+
+@app.post("/api/pages/{pid}/uncrop")
+def uncrop_page(pid: str):
+    """Deshace el último recorte: vuelve la página de antes, con todo lo que tenía en ese momento."""
+    with LOCK:
+        pages = load_index()
+        k = next((i for i, q in enumerate(pages) if q["id"] == pid), None)
+        if k is None:
+            raise HTTPException(404, "Página no encontrada")
+        p, old = pages[k], _crop_before(pages[k])
+        if not old or not page_path(old).is_file():
+            raise HTTPException(400, "Ya no está la página de antes del recorte")
+        pages[k] = old
+        save_index(pages)
+    _drop_page_files(p)
+    return {"page": public(old)}
 
 
 @app.delete("/api/pages")
 def delete_all():
     with LOCK:
+        pages, root = load_index(), proj_dir()
+        if pages:
+            respaldo.before("Antes de borrar todas las páginas")
+            respaldo.trash_pages(list(enumerate(pages)))
         save_index([])
-    for d in (pages_dir(), patches_dir(), raster_dir()):
-        shutil.rmtree(d, ignore_errors=True)
-        d.mkdir(parents=True, exist_ok=True)
+    for d in (pages_dir(), patches_dir(), raster_dir(), root / "recortes"):
+        for f in list(d.glob("*")):
+            respaldo.discard(root, f)
     return {"ok": True}
 
 
@@ -979,10 +1348,12 @@ def save_state(pid: str, body: dict = Body(...)):
                 if isinstance(body.get("patch"), dict):
                     me = _REQ_CLIENT.get()
                     p["state"], rejected = _merge_patch(p.get("state"), body["patch"],
-                                                        _locks(current_project(), pid), me)
+                                                        _locks(current_project(), pid, me=me), me)
                 else:  # el navegador manda la página entera (versión anterior del editor)
                     p["state"] = body.get("state", p["state"])
-                p["status"] = body.get("status", p["status"])
+                st = body.get("status", p["status"])
+                if not (st == "pending" and p["status"] in ("detected", "done", "empty")):  # quien guarda aún no sabía que ya se detectó
+                    p["status"] = st
                 state = p["state"]
                 break
         else:
@@ -1011,7 +1382,7 @@ def sync(body: dict = Body(...)):
         same = u.get("sel") == sel and u.get("page") == page and u.get("project") == proj
         USERS[me] = {"name": str(body.get("name") or "Sin nombre")[:40], "color": str(body.get("color") or "#888")[:20],
                      "user": str(body.get("user") or "")[:40], "project": proj, "page": page, "sel": sel,
-                     "editing": bool(body.get("editing")), "t": now, "sel_t": u.get("sel_t", now) if same else now}
+                     "editing": bool(body.get("editing")), "bg": bool(body.get("bg")), "t": now, "sel_t": u.get("sel_t", now) if same else now}
         rev = SYNC["rev"]
         log_ = list(SYNC["log"])
     since = body.get("since")
@@ -1030,13 +1401,13 @@ def sync(body: dict = Body(...)):
     locks = _locks(proj, page, users) if page else {}
     others = []
     for k, x in users.items():
-        if k == me:
+        if k == me or x.get("bg"):  # bg: la preparación en segundo plano, no es otra persona
             continue
         if x.get("project") == proj:
             others.append({"id": k, "name": x["name"], "color": x["color"], "user": x["user"], "page": x["page"],
                            "sel": x["sel"] if x["sel"] and _locks(proj, x["page"], users).get(x["sel"]) == k else None,
                            "editing": x["editing"]})
-    elsewhere = sorted({x["name"] for k, x in users.items() if k != me and x.get("project") != proj})
+    elsewhere = sorted({x["name"] for k, x in users.items() if k != me and not x.get("bg") and x.get("project") != proj})
     return {"rev": rev, "pages": sorted(pages), "index": index or full, "full": full, "users": others,
             "elsewhere": elsewhere, "lock": (not sel) or locks.get(sel, me) == me}
 
@@ -1091,10 +1462,7 @@ def _clean_one(img, pid, bid, box, art=False, others=(), poly=None, limit=None):
         x, y, pimg = r["patch"]
         name = f"{pid}_{bid}_{uuid.uuid4().hex[:6]}.png"
         for old in patches_dir().glob(f"{pid}_{bid}_*.png"):
-            try:
-                old.unlink()
-            except Exception:
-                pass
+            respaldo.discard(proj_dir(), old)
         cleaner.write_png(patches_dir() / name, pimg)
         patch = {"x": x, "y": y, "w": int(pimg.shape[1]), "h": int(pimg.shape[0]),
                  "url": f"{proj_url()}/patches/{name}"}
@@ -1251,10 +1619,7 @@ def _build_bubbles(pid, path, items, keep_ids=(), cfg=None):
         bid = old.name[len(pid) + 1:].split("_")[0]
         if bid in keep:  # textos agregados a mano que el editor conserva
             continue
-        try:
-            old.unlink()
-        except Exception:
-            pass
+        respaldo.discard(proj_dir(), old)
     # Pedazos de un mismo texto (la IA o el detector partieron un globo en columnas) se juntan; textos
     # separados se quedan separados aunque sus globos estén pegados (cada uno usa su parte del globo).
     unread = [it for it in items if it.get("unread")]
@@ -1494,6 +1859,8 @@ def _merge_status(pages):
     st = {q.get("status") for q in pages}
     if len(st) == 1:
         return st.pop()
+    if st == {"empty"}:  # leídas, sin ningún texto
+        return "empty"
     return "pending" if "pending" in st else "detected" if "detected" in st else "done"
 
 
@@ -1608,19 +1975,21 @@ def merge_pages(body: dict = Body(...)):
                 "state": {"bubbles": bubbles, "strokes": strokes, "paint": paint,
                           "vis": (src[0].get("state") or {}).get("vis") or {"bg": True, "clean": True}, "groups": groups}}
         pages[idx[0]:idx[-1] + 1] = [page]
+        respaldo.before("Antes de unir páginas")
         save_index(pages)
     # los textos juntados que estaban traducidos: se traduce la frase entera (fuera del candado: puede tardar)
     retr = [b for b in page["state"]["bubbles"] if b.pop("_retr", False)]
     warn = ""
     if retr and body.get("translate", True):
         cfg = cfg_for_project()
-        topts = body.get("opts") if isinstance(body.get("opts"), dict) else {}
+        topts = memoria.attach(body.get("opts") if isinstance(body.get("opts"), dict) else {}, cfg)
         for b in retr:
             try:
                 if cfg.get("mode") == "local" and cfg.get("local_translator") == "google":
                     b["text"] = llm.google_translate(b["orig"], topts.get("source", "ja"), topts.get("target", "es"))
                 else:
                     b["text"] = llm.translate_text(cfg, b["orig"], topts) or b["text"]
+                b["ai"] = [b["orig"], b["text"]]  # lo propuesto, para reconocer después tus correcciones
             except Exception as e:
                 warn = f"No se pudo traducir de nuevo la frase unida: {e} Quedaron las dos traducciones juntas."
         with LOCK:
@@ -1765,6 +2134,7 @@ def cut_candidates(scan: int = 0):
 def translate(pid: str, opts: dict = Body(...)):
     p = get_page(pid)
     cfg = cfg_for_project()
+    opts = memoria.attach(opts, cfg)
     warn = ""
     detect = opts.get("translate") is False  # "Detectar textos": leer y borrar, pero sin traducir
     try:
@@ -1787,10 +2157,10 @@ def translate(pid: str, opts: dict = Body(...)):
                             it["text"] = llm.translate_text(cfg, it["orig"], opts) or it.get("text", "")
                     except llm.LLMError:
                         pass
+        none = not items  # la página no tiene texto: no es un error
         items = _drop_nontext(items, cfg, p.get("w") or 0, p.get("h") or 0)
         if not items:
-            return {"bubbles": [],
-                    "warning": "No quedó texto: todo era números, créditos o fichas (Configuración)."}
+            return {"bubbles": [], "warning": "" if none else "No quedó texto: todo era números, créditos o fichas (Configuración)."}
         if detect:
             for it in items:
                 it["text"] = ""
@@ -1805,9 +2175,6 @@ def translate(pid: str, opts: dict = Body(...)):
         raise
     except Exception as e:
         raise HTTPException(500, f"{type(e).__name__}: {e}")
-    if not items:
-        raise HTTPException(400, "La IA no devolvió ningún texto para esta página. Pulsa Traducir de nuevo; "
-                                 "si se repite, prueba otro modelo. (Respuesta guardada en data/respuestas_ia.log)")
     for it in items:
         it.setdefault("text", "")
     _check_cancel()  # se canceló mientras se leía/traducía: no se tocan los parches de la página
@@ -1848,7 +2215,7 @@ def translate_batch(body: dict = Body(...)):
     cfg = cfg_for_project()
     if cfg.get("mode") != "local":
         raise HTTPException(400, "Traducir varias páginas juntas solo funciona en el modo de lectura Local")
-    opts = body.get("opts") or {}
+    opts = memoria.attach(body.get("opts") or {}, cfg)
     keep = body.get("keep") or {}
     pages = [get_page(pid) for pid in body.get("ids", [])]
     page_no = {q["id"]: i + 1 for i, q in enumerate(load_index())}
@@ -1895,7 +2262,7 @@ def translate_batch(body: dict = Body(...)):
                 it["text"] = t
     except llm.LLMError as e:
         raise HTTPException(400, str(e))
-    results, warns, ready = {}, [], []
+    results, warns, ready, empty = {}, [], [], []
     for p in order:
         _check_cancel()
         items = read[p["id"]]
@@ -1910,7 +2277,7 @@ def translate_batch(body: dict = Body(...)):
                 it["text"] = ""
             it.setdefault("text", "")
         if not items:
-            errors[p["id"]] = "No se encontró texto en esta página"
+            empty.append(p["id"])  # una página de puro dibujo: no es un error
             continue
         ready.append((p, items))
     # última oportunidad de cancelar: desde aquí se reemplazan los parches de TODAS las páginas de la tanda
@@ -1918,7 +2285,7 @@ def translate_batch(body: dict = Body(...)):
     _check_cancel()
     for p, items in ready:
         results[p["id"]] = _build_bubbles(p["id"], page_path(p), items, keep.get(p["id"]), cfg)
-    return {"results": results, "errors": errors,
+    return {"results": results, "errors": errors, "empty": empty,
             "warning": f"No se pudieron buscar onomatopeyas: {warns[0]}" if warns else ""}
 
 
@@ -1927,7 +2294,7 @@ def translate_texts_ep(body: dict = Body(...)):
     """Traduce textos ya detectados (y quizá corregidos a mano), de una o varias páginas, sin volver a leer
     las imágenes. body: {items: [{page, id, orig}], opts}. Devuelve {translations: {id: texto}}."""
     cfg = cfg_for_project()
-    opts = body.get("opts") or {}
+    opts = memoria.attach(body.get("opts") or {}, cfg)
     items = [it for it in body.get("items", []) if (it.get("orig") or "").strip()]
     if not items:
         return {"translations": {}}
@@ -1961,6 +2328,26 @@ def translate_texts_ep(body: dict = Body(...)):
     return {"translations": out}
 
 
+@app.post("/api/shorten")
+def shorten_ep(body: dict = Body(...)):
+    """Versiones más cortas de los textos que no entran en su globo. body: {items: [{id, orig, text, max, word}], opts} -> {options: {id: [texto, …]}}"""
+    cfg = cfg_for_project()
+    items = [it for it in body.get("items") or [] if isinstance(it, dict) and str(it.get("text") or "").strip()]
+    out = {}
+    try:
+        for i in range(0, len(items), 40):
+            _check_cancel()
+            ch = items[i:i + 40]
+            for it in ch:
+                it["max"], it["word"] = max(3, int(it.get("max") or 0)), max(0, int(it.get("word") or 0))
+            for it, o in zip(ch, llm.shorten(cfg, ch, body.get("opts") or {})):
+                out[it["id"]] = o
+    except llm.LLMError as e:
+        raise HTTPException(400, str(e))
+    _check_cancel()
+    return {"options": out}
+
+
 @app.post("/api/pages/{pid}/read_region")
 def read_region(pid: str, body: dict = Body(...)):
     """Herramienta "Leer zona": lee y traduce lo que el usuario encerró (una onomatopeya, un globo que faltó)."""
@@ -1968,7 +2355,7 @@ def read_region(pid: str, body: dict = Body(...)):
     import cv2
     p = get_page(pid)
     cfg = cfg_for_project()
-    opts = body.get("opts") or {}
+    opts = memoria.attach(body.get("opts") or {}, cfg)
     x, y, w, h = [int(v) for v in body["box"]]
     img = cleaner.read_image(page_path(p))
     H, W = img.shape[:2]
@@ -2351,7 +2738,7 @@ def new_project(body: dict = Body(...)):
 # En ⚙ Configuración se elige una carpeta del PC (p. ej. F:\ProgresoTraduccion), con una subcarpeta por serie y
 # dentro los capítulos (.cbz, .zip, imágenes o carpetas de imágenes). Se puede recorrer y abrir desde cualquier
 # dispositivo, pero nunca salir de esa carpeta, ni borrar o cambiar nada en ella: solo se lee.
-FOLDER_FILES = {".cbz", ".zip"} | IMG_EXT
+FOLDER_FILES = {".cbz", ".zip", ".yoti"} | IMG_EXT
 
 
 def _work_root():
@@ -2429,7 +2816,7 @@ def folders(path: str = ""):
                         "imported": imported.get(r, [])})
         elif f.suffix.lower() in FOLDER_FILES:
             out.append({"name": f.name, "rel": r, "type": "file", "size": st.st_size, "mtime": st.st_mtime,
-                        "kind": "zip" if f.suffix.lower() in (".cbz", ".zip") else "img", "imported": imported.get(r, [])})
+                        "kind": "yoti" if f.suffix.lower() == ".yoti" else "zip" if f.suffix.lower() in (".cbz", ".zip") else "img", "imported": imported.get(r, [])})
     parts = rel.split("/") if rel else []
     return {"root": root.name or str(root), "path": rel, "parent": "/".join(parts[:-1]) if parts else None,
             "crumbs": [{"name": n, "path": "/".join(parts[:i + 1])} for i, n in enumerate(parts)], "entries": out}
@@ -2477,6 +2864,8 @@ def folders_import(body: dict = Body(...)):
     srcs.sort(key=lambda f: natural_key(f.name))
     done = []
     if mode == "current":
+        if any(t.suffix.lower() == ".yoti" for t in srcs):
+            raise HTTPException(400, "Un .yoti es un capítulo completo: ábrelo con «Crear capítulos nuevos»")
         pid = current_project()
         if not pid:
             raise HTTPException(400, "No hay un capítulo abierto")
@@ -2491,6 +2880,10 @@ def folders_import(body: dict = Body(...)):
     series = list_series()
     for t in srcs:
         _check_cancel()
+        if t.suffix.lower() == ".yoti" and t.is_file():
+            done += respaldo.read_yoti(t)
+            series = list_series()
+            continue
         rel = t.relative_to(root).as_posix()
         top = rel.split("/")[0] if "/" in rel else ""
         sid = None
@@ -2512,6 +2905,49 @@ def folders_import(body: dict = Body(...)):
             raise HTTPException(400, f"No se pudo abrir {t.name}: {e}")
         done.append({"id": pid, "pages": n, "name": t.name, "chapter": num, "series": sid})
     return {"mode": "new", "done": done}
+
+
+# ---------- idioma del original de cada obra ----------
+def _guess_lang(series, pid):
+    """Por los originales ya leídos: hangul = coreano, kana = japonés. "" si no se puede saber (letras latinas, solo hanzi)."""
+    ps = [p for p in list_projects() if p["id"] == pid or (series and p["series"] == series)]
+    n, seen = {"ko": 0, "ja": 0}, 0
+    for p in sorted(ps, key=lambda p: natural_key(p.get("chapter") or ""), reverse=True):
+        d = project_dir(p["id"])
+        t = "".join(str(b.get("orig") or "") for q in (_read_json(d / "pages.json", []) if d else [])
+                    for b in (q.get("state") or {}).get("bubbles") or [] if isinstance(b, dict))
+        k, j = len(re.findall(r"[가-힣]", t)), len(re.findall(r"[ぁ-ゟ゠-ヿ]", t))
+        n["ko"], n["ja"] = n["ko"] + k, n["ja"] + j
+        seen += k + j > 30
+        if seen >= 3:
+            break
+    a, b = sorted(n, key=n.get, reverse=True)
+    return a if n[a] >= 10 and n[a] > 3 * n[b] else ""
+
+
+@app.get("/api/obra/idioma")
+def work_lang():
+    meta = project_meta()
+    ser = get_series(meta.get("series"))
+    lang = (ser or meta).get("lang") or ""
+    return {"lang": lang or _guess_lang(ser and ser["id"], current_project()), "set": bool(lang)}
+
+
+@app.put("/api/obra/idioma")
+def set_work_lang(body: dict = Body(...)):
+    lang = str(body.get("lang") or "")
+    if lang not in llm.LANGS:
+        raise HTTPException(400, "Idioma desconocido")
+    with LOCK:
+        meta = project_meta()
+        items = list_series()
+        ser = next((x for x in items if x.get("id") == meta.get("series")), None) if meta.get("series") else None
+        if ser:
+            ser["lang"] = lang
+            save_series(items)
+        else:
+            _write_json(proj_dir() / "project.json", {**meta, "lang": lang})
+    return {"ok": True}
 
 
 # ---------- series (agrupan capítulos / proyectos) ----------
@@ -2560,13 +2996,15 @@ def delete_series(sid: str, chapters: bool = False):
     if not any(x.get("id") == sid for x in items):
         raise HTTPException(404, "Serie no encontrada")
     mine = [p for p in list_projects() if p["series"] == sid]
+    if not chapters or not mine:  # con sus capítulos, cada uno lleva a la papelera los datos de la serie
+        respaldo._put_trash("serie", next(x for x in items if x.get("id") == sid).get("name", ""), n=len(mine),
+                            series=next(x for x in items if x.get("id") == sid), chapters=[p["id"] for p in mine])
     for p in mine:
         d = project_dir(p["id"])
         if d is None:
             continue
         if chapters:
-            shutil.rmtree(d, ignore_errors=True)
-            _rmdir_empty(d.parent)
+            respaldo.trash_chapter(p["id"], d)
         else:
             meta = _read_json(d / "project.json", {})
             meta["series"] = None
@@ -2612,8 +3050,7 @@ def delete_project(pid: str):
     d = project_dir(pid)
     if d is None:
         raise HTTPException(404, "Proyecto no encontrado")
-    shutil.rmtree(d, ignore_errors=True)
-    _rmdir_empty(d.parent)
+    respaldo.trash_chapter(pid, d)
     _rescan()
     return {"current": current_project()}
 
@@ -2625,7 +3062,7 @@ def translate_text(body: dict = Body(...)):
         if cfg.get("mode") == "local" and cfg.get("local_translator") == "google":
             return {"text": llm.google_translate(body.get("orig", ""), body.get("source", "ja"),
                                                  body.get("target", "es"))}
-        return {"text": llm.translate_text(cfg, body.get("orig", ""), body)}
+        return {"text": llm.translate_text(cfg, body.get("orig", ""), memoria.attach(body, cfg))}
     except llm.LLMError as e:
         raise HTTPException(400, str(e))
 
@@ -2959,7 +3396,7 @@ def _prune_tips(items):
     (cada trazo guarda su pincel y puede seguir usando una punta de un pincel borrado)."""
     used = brushes.resources_in_use(items)
     try:
-        for f in PROJECTS.rglob("*.json"):
+        for f in [*PROJECTS.rglob("*.json"), *(DATA / "papelera").rglob("*.json")]:
             try:
                 used.update(_TIP_REF.findall(f.read_text("utf-8", "ignore")))
             except OSError:
@@ -3200,6 +3637,8 @@ def project_file(pid: str, rel: str):
         raise HTTPException(404, "Not Found")
     root = d.resolve()
     f = (root / rel).resolve()
+    if f.is_relative_to(root) and not f.is_file():  # al deshacer: puede estar guardado para las versiones
+        f = (root / "versiones" / "archivos" / rel).resolve()
     if not f.is_relative_to(root) or not f.is_file():
         raise HTTPException(404, "Not Found")
     return FileResponse(f)
@@ -3207,11 +3646,17 @@ def project_file(pid: str, rel: str):
 
 FONTS.mkdir(parents=True, exist_ok=True)
 app.mount("/fuentes", StaticFiles(directory=FONTS), name="fuentes")
+MARKS.mkdir(parents=True, exist_ok=True)
+app.mount("/data/marcas", StaticFiles(directory=MARKS), name="marcas")
 app.mount("/data/brushes", StaticFiles(directory=BRUSHES), name="brushes")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 # ---------- manual y API para desarrolladores (dentro de la app) ----------
 docs.register(app, ROOT)
+
+respaldo.init(sys.modules[__name__])
+buscar.init(sys.modules[__name__])
+memoria.init(sys.modules[__name__])
 
 # ---------- complementos: se cargan al final, cuando ya existen todas las rutas base ----------
 ADDONS = addons.AddonManager(app, ROOT, DATA, sys.modules[__name__])

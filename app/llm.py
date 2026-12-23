@@ -57,6 +57,18 @@ def prepare_image(path, max_side=1600):
     return base64.b64encode(buf.getvalue()).decode(), "image/jpeg", scale, im.size, (W, H)
 
 
+def _memory(opts, texts):
+    """Cómo se tradujo lo mismo en otros capítulos de la serie (ver memoria.py), si la opción está marcada."""
+    fn = opts.get("memory_fn")
+    if not callable(fn):
+        return ""
+    try:
+        return fn(texts) or ""
+    except Exception as err:
+        print("  No se pudo usar la memoria de la serie:", err)
+        return ""
+
+
 def build_page_prompt(opts, coords, sent_size):
     src = LANGS.get(opts.get("source", "ja"), opts.get("source"))
     tgt = LANGS.get(opts.get("target", "es"), opts.get("target"))
@@ -76,6 +88,8 @@ def build_page_prompt(opts, coords, sent_size):
         lines = [f"- {c.get('orig', '')} => {c.get('text', '')}" for c in opts["context"][-40:]]
         ctx = ("\nPrevious pages of the same chapter (keep names, tone and terminology "
                "consistent):\n" + "\n".join(lines) + "\n")
+    if not opts.get("detect_only"):
+        ctx += "\n" + _memory(opts, None)
     extra = opts.get("extra", "").strip()
     extra = f"\nExtra instructions from the user: {extra}\n" if extra else ""
 
@@ -130,7 +144,7 @@ def build_text_prompt(text, opts):
     extra = opts.get("extra", "").strip()
     return (f"Translate this manga speech bubble from {src} into natural {tgt}. {expressive(tgt)} "
             f"Answer ONLY with JSON {{\"translation\": \"...\"}}.\n"
-            f"{('Extra instructions: ' + extra) if extra else ''}{ctx}\nBubble: {text}")
+            f"{('Extra instructions: ' + extra) if extra else ''}{ctx}\n{_memory(opts, [text])}Bubble: {text}")
 
 
 def parse_json(text):
@@ -465,7 +479,7 @@ def translate_blocks(cfg, texts, opts, labels=None):
         f"bubbles, make the reading flow. {expressive(tgt)}\n"
         # lo fijo primero (instrucciones y glosario) y lo que cambia en cada tanda al final: así el proveedor
         # reutiliza el comienzo del pedido de su caché (DeepSeek cobra esa parte mucho más barata)
-        f"{('Extra instructions from the user: ' + extra + chr(10)) if extra else ''}{ctx}"
+        f"{('Extra instructions from the user: ' + extra + chr(10)) if extra else ''}{ctx}{_memory(opts, texts)}"
         f"Bubbles:\n{numbered}\n\n"
         f'Answer ONLY with JSON: {{"translations": ["...", "..."]}} with exactly {len(texts)} items, in the same order.')
     # si la IA devuelve más o menos líneas que globos, no se sabe cuál va en cuál (todo queda corrido):
@@ -502,6 +516,33 @@ def translate_blocks(cfg, texts, opts, labels=None):
     out = out[:len(texts)]
     if cfg.get("refine"):
         out = refine_translations(cfg, texts, out, opts, labels)
+    return out
+
+
+def shorten(cfg, items, opts):
+    """Versiones más cortas de traducciones que no entran en su globo, en una sola consulta.
+    items: [{orig, text, max (letras que caben), word (la palabra más larga que cabe, o 0)}] -> [[opción, …], …]"""
+    eng, e = _engine_cfg(cfg)
+    tgt = LANGS.get(opts.get("target", "es"), opts.get("target"))
+    one = lambda t: re.sub(r"\s+", " ", str(t or "")).strip()  # noqa: E731
+    body = "\n".join(f"{i + 1}. (max {it['max']} characters{f', no word longer than ' + str(it['word']) + ' letters' if it.get('word') else ''}) "
+                     f"{one(it.get('orig'))} => {one(it['text'])}" for i, it in enumerate(items))
+    extra = (cfg.get("extra") or "").strip()
+    prompt = (f"You are the editor of a manga translated into {tgt}. These lines (original => current translation) do not fit in their speech bubbles. "
+              f"For each one write 3 different shorter versions in natural, fluent {tgt} that keep the meaning, the tone, the names and the way the characters "
+              "address each other. Respect the maximum length given (counting spaces and signs): the first option as close as possible to the current wording, "
+              "the last one the shortest. Do not abbreviate words and do not add anything.\n"
+              f"{('Extra instructions from the user: ' + extra + chr(10)) if extra else ''}Lines:\n{body}\n\n"
+              f'Answer ONLY with JSON: {{"items": [{{"n": 1, "options": ["", "", ""]}}]}} with exactly {len(items)} items.')
+    data = parse_json(_call(eng, e, prompt, None, json_mode=True))
+    out = [[] for _ in items]
+    for x in (data.get("items") if isinstance(data, dict) else data) or []:
+        if not isinstance(x, dict) or not str(x.get("n") or "").strip().isdigit() or not isinstance(x.get("options"), list):
+            continue
+        k = int(x["n"]) - 1
+        if 0 <= k < len(items):
+            now = one(items[k]["text"])
+            out[k] = [t for t in dict.fromkeys(_clean_line(str(o)).strip() for o in x["options"] if isinstance(o, str)) if t and t != now][:4]
     return out
 
 
@@ -597,7 +638,7 @@ def read_crop(cfg, image_b64, opts, mime="image/png"):
         f"This image is a crop of a manga page. Transcribe the {src} text in it exactly as written. It can be "
         "dialogue, narration, a sign or a sound effect (big stylized letters drawn in the artwork). Then translate "
         f"it into natural {tgt}: for a sound effect, use the {tgt} onomatopoeia a {tgt} comic would use. {expressive(tgt)}\n"
-        f"{('Extra instructions: ' + extra + chr(10)) if extra else ''}"
+        f"{('Extra instructions: ' + extra + chr(10)) if extra else ''}{_memory(opts, None)}"
         'Answer ONLY with JSON: {"original": "...", "translation": "...", "kind": "sfx" or "bubble"}. '
         'If there is no text, answer {"original": "", "translation": "", "kind": "bubble"}.')
     d = parse_json(_call(eng, e, prompt, (image_b64, mime), json_mode=True))

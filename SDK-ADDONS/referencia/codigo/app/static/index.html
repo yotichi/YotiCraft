@@ -20,7 +20,7 @@
   <div class="spacer"></div>
   <span class="who" id="who" translate="no" title="Quién está conectado"></span>
   <span class="home" id="projHome"><span class="proj-box" id="projBox">
-    <select id="projSel" title="Capítulo abierto (agrupados por serie)"></select>
+    <button id="projBtn" class="proj-btn" title="Elegir capítulo" aria-haspopup="true"><span id="projBtnName" translate="no"></span><i>▾</i></button>
     <button class="icon-btn" id="btnLib" title="Biblioteca: series y capítulos">☰</button>
     <button class="icon-btn" id="btnProjNew" title="Nuevo capítulo">＋</button>
     <button class="icon-btn" id="btnProjEdit" title="Capítulo: nombre, serie y glosario">✎</button>
@@ -46,6 +46,9 @@
     <label class="chk" title="Traducir también onomatopeyas"><input type="checkbox" id="optSfx"> SFX</label>
     <label class="chk" title="Traducir texto de fondo (carteles, letreros)"><input type="checkbox" id="optBg"> Fondo</label>
     <label class="chk" title="Usar las páginas anteriores como contexto"><input type="checkbox" id="optCtx" checked> Contexto</label>
+    <label class="chk" title="Que la IA vea cómo quedaron los nombres y las frases parecidas en los demás capítulos de la serie. Gasta un poco más en cada consulta. Con Google Traductor no tiene efecto."><input type="checkbox" id="optMem"> Otros capítulos</label>
+    <label class="chk" title="Le muestra a la IA qué le corregiste en esta serie, para que traduzca más a tu manera. Gasta un poco más en cada consulta. Míralas en Editar → Lo que aprende de tus correcciones"><input type="checkbox" id="optLearn"> Mis correcciones</label>
+    <button id="btnPrep" title="Hace en orden los pasos de un capítulo nuevo: omitir la portada, detectar, traducir, igualar la letra… y al final te da la lista de lo que conviene mirar">Preparar capítulo…</button>
     <button id="btnDetect" title="Encontrar, leer y borrar los textos de la página, sin traducirlos todavía">Detectar página</button>
     <button id="btnDetectAll" title="Detectar los textos de todas las páginas que faltan, sin traducir">Detectar todo</button>
     <button id="btnTranslate" class="primary" title="Traducir la página abierta (si ya tiene textos detectados, solo los traduce)">Traducir página</button>
@@ -64,7 +67,7 @@
     <div class="panel-h"><span>Páginas</span>
       <button class="icon-btn pc-btn d-panel" id="pagesHide" title="Ocultar el panel de páginas (se vuelve a abrir con la pestaña del borde)" aria-label="Ocultar el panel">‹</button>
       <span class="home" id="projSlot"></span>
-      <label class="icon-btn" title="Añadir páginas (imágenes, .cbz o .zip)">＋<span class="m-only">&nbsp;Añadir</span><input type="file" id="fileInput" multiple accept="image/*,.cbz,.zip" hidden></label>
+      <label class="icon-btn" title="Añadir páginas (imágenes, .cbz o .zip) o abrir un .yoti">＋<span class="m-only">&nbsp;Añadir</span><input type="file" id="fileInput" multiple accept="image/*,.cbz,.zip,.yoti" hidden></label>
     </div>
     <div id="pageList" class="page-list"></div>
     <div class="panel-f"><button id="btnClearAll" class="ghost danger small">Borrar todas</button></div>
@@ -209,6 +212,9 @@
         <option value="simple">Simple: más rápido, puede dejar manchas</option>
       </select>
     </label>
+    <label>Opción «Otros capítulos» del menú Traducir: cuántos ejemplos mandar como máximo en cada consulta
+      <select id="cfgMem"><option value="10">Hasta 10 (gasta menos)</option><option value="20">Hasta 20</option><option value="40">Hasta 40 (gasta más)</option></select>
+    </label>
     <label>Instrucciones extra para la IA (estilo, nombres; el glosario de cada serie va en ✎ del proyecto)
       <textarea id="cfgExtra" rows="4" placeholder="Ej.: Usa español de Chile informal. 'Senpai' se deja igual."></textarea>
     </label>
@@ -311,6 +317,44 @@
     </div>
   </div>
 </div>
+<div class="modal" id="wmDlg" hidden>
+  <div class="dialog wm-dialog">
+    <h2>Marca de agua</h2>
+    <div class="wm-top">
+      <select id="wmSel" title="Tus marcas (sirven para todos los capítulos)"></select>
+      <label class="btn-like" title="PNG con transparencia, o cualquier imagen">Desde una imagen…<input type="file" id="wmFile" accept="image/*" hidden></label>
+      <button id="wmNewTxt">De texto…</button>
+      <button id="wmDel" class="ghost danger" title="Saca esta marca de tu lista (las páginas que ya la tienen la conservan)">🗑</button>
+    </div>
+    <div class="wm-text" id="wmText" hidden>
+      <input type="text" id="wmTxt" placeholder="Ej.: Yotichi Scans" maxlength="80">
+      <select id="wmFont" title="Fuente"></select>
+      <label>Color <input type="color" id="wmCol" value="#ffffff"></label>
+      <label class="chkline"><input type="checkbox" id="wmOut" checked> Contorno</label><input type="color" id="wmOutCol" value="#000000" title="Color del contorno">
+      <button id="wmMake" class="primary">Crear</button>
+    </div>
+    <div class="wm-body" id="wmBody">
+      <div class="wm-prev"><canvas id="wmCv"></canvas><p class="help">Arrastra la marca para ubicarla. La vista es de la página abierta.</p></div>
+      <div class="wm-ctl">
+        <div class="r"><span class="l">Tamaño</span><input type="range" id="wmW" min="3" max="100" step="1"><span class="wm-v" id="wmWV"></span></div>
+        <div class="r"><span class="l">Opacidad</span><input type="range" id="wmOp" min="1" max="100" step="1"><span class="wm-v" id="wmOpV"></span></div>
+        <div class="r"><span class="l">Rotación</span><input type="range" id="wmRot" min="-180" max="180" step="1"><span class="wm-v" id="wmRotV"></span></div>
+        <div class="r"><span class="l">Posición</span><div class="wm-grid" id="wmGrid"></div></div>
+        <div class="sec-h">En qué páginas</div>
+        <select id="wmPages"><option value="all">En todas</option><option value="every">Cada cierta cantidad de páginas</option><option value="list">Solo en las que escriba</option></select>
+        <div class="r" id="wmEveryRow">Cada <input type="number" id="wmEvery" min="1" max="999"> páginas, desde la <input type="number" id="wmFrom" min="1" max="9999"></div>
+        <input type="text" id="wmList" placeholder="Ej.: 1, 5-8, 20">
+        <div class="help" id="wmCount"></div>
+        <label class="chkline" title="No toca las marcas que moviste, cortaste o cambiaste en su página, ni la vuelve a poner donde la eliminaste"><input type="checkbox" id="wmKeep" checked> Respetar las páginas que cambié a mano</label>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <button id="wmClose" class="ghost">Cerrar</button>
+      <button id="wmRemove" title="Quita esta marca de todas las páginas del capítulo">Quitar del capítulo</button>
+      <button id="wmApply" class="primary">Poner en el capítulo</button>
+    </div>
+  </div>
+</div>
 <div class="modal" id="nszDlg" hidden>
   <div class="dialog nsz-dialog">
     <h2>Normalizar tamaño de texto</h2>
@@ -410,6 +454,7 @@
     <div class="dialog-actions">
       <button id="fldClose" class="ghost">Cerrar</button>
       <button id="fldCurrent" disabled title="Las páginas de lo elegido se suman al capítulo que tienes abierto">Añadir al capítulo abierto</button>
+      <button id="fldPrep" disabled title="Crea el capítulo y abre «Preparar capítulo»">Crear y preparar…</button>
       <button id="fldNew" class="primary" disabled title="Cada archivo elegido se abre como un capítulo nuevo, en la serie con el nombre de su carpeta">Crear capítulos nuevos</button>
     </div>
   </div>
@@ -429,6 +474,158 @@
     </div>
   </div>
 </div>
+
+<!-- buscar y reemplazar (no tapa la página) -->
+<div class="fr-box" id="frBox" hidden>
+  <div class="fr-grip" id="frGrip" title="Arrastra para mover">Buscar y reemplazar</div>
+  <div class="fr-l"><input type="text" id="frFind" placeholder="Buscar" spellcheck="false" autocomplete="off"><span class="fr-n" id="frCount"></span>
+    <button id="frPrev" title="Anterior (Mayús+Intro)">▲</button><button id="frNext" title="Siguiente (Intro)">▼</button><button id="frClose" class="ghost" title="Cerrar (Esc)">✕</button></div>
+  <div class="fr-l"><input type="text" id="frRep" placeholder="Reemplazar por" spellcheck="false" autocomplete="off">
+    <button id="frOne" title="Cambia esta y pasa a la siguiente">Reemplazar</button><button id="frAll">Reemplazar todas</button></div>
+  <div class="fr-l fr-o"><select id="frScope" title="Dónde buscar"><option value="series">Toda la serie</option><option value="chapter">Este capítulo</option><option value="page">Esta página</option></select>
+    <label title="«Noa» no encuentra «Noah»"><input type="checkbox" id="frWord" checked> Palabra completa</label>
+    <label title="Marcado: «Noa» no encuentra «NOA». Sin marcar: lo que está en mayúsculas se reemplaza en mayúsculas"><input type="checkbox" id="frCase"> Distinguir mayúsculas</label></div>
+  <div class="fr-now" id="frNow"></div>
+  <div class="fr-l"><button id="frMore" class="ghost small">Ver la lista</button><button id="frUndo" class="ghost small" hidden>Deshacer el último reemplazo</button></div>
+  <div class="fr-list" id="frList" hidden></div>
+</div>
+
+<!-- coherencia de la serie -->
+<div class="modal" id="cohDlg" hidden>
+  <div class="dialog lib-dialog coh-dialog">
+    <h2>Coherencia de la serie</h2>
+    <div class="help" id="cohInfo"></div>
+    <div class="coh-ai"><label class="chkline" title="Compara los términos que más se repiten y encuentra los que cambiaron de palabra (una profesión, un cargo, una técnica…)"><input type="checkbox" id="cohUseAi"> <span id="cohAiTxt"></span></label><button id="cohAi" hidden>Buscar con la IA</button></div>
+    <div class="lib-list coh-list" id="cohList"></div>
+    <div class="dialog-actions">
+      <label class="chkline coh-hid" id="cohHidRow"><input type="checkbox" id="cohHid"> <span id="cohHidTxt"></span></label>
+      <button id="cohUndo" class="ghost" hidden>Deshacer la última corrección</button>
+      <button id="cohClose" class="primary">Cerrar</button>
+    </div>
+  </div>
+</div>
+<button class="coh-back" id="cohBack" hidden>← Volver a la coherencia</button>
+
+<!-- preparar capítulo -->
+<div class="modal" id="prpDlg" hidden>
+  <div class="dialog prp-dialog">
+    <h2>Preparar capítulo</h2>
+    <div class="prp-top"><span class="help" id="prpInfo"></span><button id="prpPick" class="ghost small">Elegir otro de mis carpetas…</button></div>
+    <div class="prp-q" id="prpQ" hidden><div class="prp-h">Preparar también</div><div class="prp-ql" id="prpQL"></div></div>
+    <div id="prpBody">
+      <div id="prpA">
+        <div class="prp-h">1. Detectar</div>
+        <div class="r prp-r"><span class="l">Idioma del original</span><select id="prpLang" title="Se recuerda para esta obra"></select></div>
+        <label class="chkline" title="La primera página no se detecta ni se traduce (sí se exporta)"><input type="checkbox" id="prpCover"> Omitir la portada (la primera página)</label>
+        <label class="chkline" title="Para manhwa y webtoon: une las páginas donde el corte partió un globo. Al exportar se vuelven a separar"><input type="checkbox" id="prpJoin"> Unir las páginas con globos cortados</label>
+        <label class="chkline" title="Usa el mismo lector que «Leer zona»: si es la IA, gasta una consulta por caja"><input type="checkbox" id="prpUnread"> Leer las cajas que el OCR no pudo leer</label>
+        <label class="chkline prp-stop" title="Así corriges lo mal leído y eliminas lo que sobra antes de gastar la traducción"><input type="checkbox" id="prpStop"> <b>Parar antes de traducir, para revisar lo detectado</b></label>
+      </div>
+      <div class="help" id="prpDoneA" hidden>Las páginas ya están detectadas: se sigue desde la traducción.</div>
+      <div class="prp-h">2. Traducir y ajustar</div>
+      <div class="r prp-r"><label class="chkline"><input type="checkbox" id="prpNorm"> Dejar toda la letra a</label><input type="number" id="prpSize" min="4" max="400"><span>px</span></div>
+      <div class="help">Los tamaños que cambies a mano se respetan. No se achica nada solo: lo que no entre se avisa al final.</div>
+      <div class="prp-h">Gritos (letra mucho más grande en el original)</div>
+      <label class="chkline"><input type="checkbox" id="prpBig"> Agrandarlos, sin salirse del globo</label>
+      <div class="r prp-r"><span class="l">Fuente</span><select id="prpFont"></select></div>
+      <div class="r prp-r" id="prpFxRow"><span class="l">Mi estilo de efectos</span><select id="prpFx"></select></div>
+      <div class="r prp-r" id="prpWmRow"><label class="chkline"><input type="checkbox" id="prpWm"> Poner la marca de agua</label><select id="prpWmSel"></select></div>
+    </div>
+    <div class="prp-log" id="prpLog"></div>
+    <div class="prp-res" id="prpRes"></div>
+    <div class="dialog-actions">
+      <button id="prpStopB" class="ghost" hidden>Cancelar</button>
+      <button id="prpClose" class="ghost">Cerrar</button>
+      <button id="prpRev">Ver la lista de revisión</button>
+      <button id="prpGo" class="primary">Preparar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="revDlg" hidden>
+  <div class="dialog lib-dialog coh-dialog">
+    <h2>Revisión del capítulo</h2>
+    <div class="help" id="revInfo"></div>
+    <div class="lib-list coh-list" id="revList"></div>
+    <div class="dialog-actions">
+      <button id="revClose" class="ghost">Cerrar</button>
+      <button id="revGo" class="primary">Seguir: traducir y ajustar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="shoDlg" hidden>
+  <div class="dialog lib-dialog coh-dialog">
+    <h2>Acortar textos</h2>
+    <div class="help" id="shoInfo"></div>
+    <div class="lib-list coh-list" id="shoList"></div>
+    <div class="dialog-actions">
+      <button id="shoClose" class="ghost">Cerrar</button>
+      <button id="shoMore" hidden></button>
+      <button id="shoGo" class="primary" disabled>Cambiar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="lrnDlg" hidden>
+  <div class="dialog lib-dialog coh-dialog">
+    <h2>Lo que aprende de tus correcciones</h2>
+    <div class="help" id="lrnInfo"></div>
+    <label class="chkline" title="Es la misma casilla «Mis correcciones» del menú Traducir"><input type="checkbox" id="lrnOn"> Usarlas al traducir (gasta un poco más en cada consulta)</label>
+    <div class="help">Desmarca las que no deban servir de ejemplo, por ejemplo un chiste que solo valía en esa escena.</div>
+    <div class="lib-list coh-list" id="lrnList"></div>
+    <div class="dialog-actions"><button id="lrnClose" class="primary">Cerrar</button></div>
+  </div>
+</div>
+<div class="prp-bar prp-chip" id="prpChip" hidden><i></i><span id="prpChipT"></span><small id="prpChipD"></small><button id="prpChipV">Ver</button><button id="prpChipX" class="ghost">Cancelar</button></div>
+<div class="prp-bar" id="prpBar" hidden><button id="prpList">← Lista</button><button id="prpPrev" title="Anterior">‹</button><span id="prpPos" translate="no"></span><span id="prpWhat"></span><button id="prpNext" class="primary" title="Siguiente">Siguiente ›</button><button id="prpX" class="ghost" title="Cerrar">✕</button></div>
+
+<!-- versiones, papelera y copias -->
+<div class="modal" id="verDlg" hidden>
+  <div class="dialog lib-dialog">
+    <h2>Versiones anteriores</h2>
+    <div class="help"><b id="verOf" translate="no"></b></div>
+    <div class="help">Se guarda una cada 10 minutos mientras trabajas, si cambiaste algo, y otra antes de lo que cambia muchas páginas a la vez (traducir todo, unir páginas…). De los días anteriores queda la última de cada día, hasta 30 días. Las que guardas a mano no se borran solas.</div>
+    <div class="lib-list" id="verList"></div>
+    <div class="dialog-actions">
+      <span class="muted" id="verInfo"></span>
+      <button id="verFree" class="ghost" title="Borra las versiones automáticas de este capítulo: deja la más nueva y las que guardaste a mano">Liberar espacio</button>
+      <button id="verNow">Guardar una versión ahora…</button>
+      <button id="verClose" class="primary">Cerrar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="binDlg" hidden>
+  <div class="dialog lib-dialog">
+    <h2>Papelera</h2>
+    <div class="help">Lo que borras queda aquí 30 días.</div>
+    <div class="lib-list" id="binList"></div>
+    <div class="dialog-actions">
+      <button id="binEmpty" class="ghost danger">Vaciar la papelera</button>
+      <button id="binClose" class="primary">Cerrar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="bakDlg" hidden>
+  <div class="dialog">
+    <h2>Copias automáticas</h2>
+    <div class="help">El programa guarda cada capítulo como archivo .yoti en la carpeta que elijas, y solo vuelve a copiar los que cambiaron. Para estar cubierto si falla el PC, usa otro disco o una carpeta que se sincronice (Google Drive, Dropbox, OneDrive).</div>
+    <div class="help warn" id="bakRemote" hidden>La carpeta y la frecuencia se cambian desde el PC.</div>
+    <label class="chkline"><input type="checkbox" id="bakOn"> Hacer copias automáticas</label>
+    <label>Carpeta de las copias (en este PC)
+      <input id="bakDir" type="text" placeholder="Ej.: D:\Copias YotiCraft" spellcheck="false">
+    </label>
+    <div class="help warn" id="bakSame" hidden>Esa carpeta está en el mismo disco que el programa: si ese disco falla, se pierden las dos cosas (salvo que la carpeta se sincronice con la nube).</div>
+    <label>Cada cuánto
+      <select id="bakDays"><option value="1">Todos los días</option><option value="3">Cada 3 días</option><option value="7">Cada semana</option><option value="14">Cada 2 semanas</option><option value="30">Cada mes</option></select>
+    </label>
+    <div class="help">Solo se hacen con el programa abierto. De cada capítulo quedan la última copia y la anterior.</div>
+    <div class="bk-state" id="bakState"></div>
+    <div class="dialog-actions">
+      <button id="bakClose" class="ghost">Cerrar</button>
+      <button id="bakNow">Copiar ahora</button>
+      <button id="bakSave" class="primary">Guardar</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="yotiInput" multiple hidden>
 
 <!-- atajos -->
 <div class="modal" id="keysDlg" hidden>
@@ -491,6 +688,11 @@
 <script src="/static/render.js"></script>
 <script src="/static/raster.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/respaldo.js"></script>
+<script src="/static/buscar.js"></script>
+<script src="/static/coherencia.js"></script>
+<script src="/static/preparar.js"></script>
+<script src="/static/acortar.js"></script>
 <script src="/static/workspace.js"></script>
 <script src="/static/addons.js"></script>
 <script src="/static/tags.js"></script>

@@ -200,6 +200,81 @@ def merge_overlapping(boxes, frac=0.35):
     return [tuple(b) for b in boxes]
 
 
+def _inside(b, g):
+    """Qué parte de la caja b está dentro del globo g."""
+    iw = min(b[0] + b[2], g[0] + g[2]) - max(b[0], g[0])
+    ih = min(b[1] + b[3], g[1] + g[3]) - max(b[1], g[1])
+    return max(0.0, iw) * max(0.0, ih) / max(1.0, b[2] * b[3])
+
+
+def in_one_globo(b, globos):
+    """¿La caja está en un solo globo? Se mira el más ajustado que la contiene: el detector a veces da además un recuadro
+    grande alrededor de varios globos pegados, y ese no cuenta (si solo está ese, no se sabe: False)."""
+    own = [g for g in globos if _inside(b, g) > 0.85]
+    if not own:
+        return False
+    g = min(own, key=lambda g: g[2] * g[3])
+    return sum(o is not g and _inside(o, g) > 0.8 for o in globos) < 2
+
+
+def _globo_ink(img, g):
+    """Caja de las letras de un globo: lo oscuro encerrado en su parte blanca. None si no hay."""
+    H, W = img.shape[:2]
+    x, y = max(0, int(g[0])), max(0, int(g[1]))
+    roi = cv2.cvtColor(img[y:min(H, int(g[1] + g[3])), x:min(W, int(g[0] + g[2]))], cv2.COLOR_BGR2GRAY)
+    if min(roi.shape) < 20:
+        return None
+    n, lab = cv2.connectedComponents((roi > 200).astype(np.uint8))
+    h, w = roi.shape
+    hits = np.bincount(lab[h // 4:h - h // 4, w // 4:w - w // 4].ravel(), minlength=n)
+    hits[0] = 0
+    if n < 2 or hits.max() < 0.3 * (h * w / 4):
+        return None
+    cs, _ = cv2.findContours((lab == int(hits.argmax())).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    full = cv2.drawContours(np.zeros_like(roi), cs, -1, 1, -1)
+    n, _l, st, _ = cv2.connectedComponentsWithStats(((roi < 140) & (full == 1)).astype(np.uint8), connectivity=8)
+    ok = [st[i] for i in range(1, n) if st[i, 4] >= 12 and st[i, 0] > 1 and st[i, 1] > 1 and st[i, 0] + st[i, 2] < w - 1
+          and st[i, 1] + st[i, 3] < h - 1 and max(st[i, 2], st[i, 3]) < 0.6 * max(w, h)]
+    if not ok or sum(int(c[4]) for c in ok) < 60:
+        return None
+    x0, y0 = min(c[0] for c in ok), min(c[1] for c in ok)
+    x1, y1 = max(c[0] + c[2] for c in ok), max(c[1] + c[3] for c in ok)
+    return x + x0 - 4, y + y0 - 4, x1 - x0 + 8, y1 - y0 + 8
+
+
+def use_globos(img, boxes, globos):
+    """Lo que saben los globos detectados: uno sin ninguna caja de texto adentro recibe la suya, y una caja que se mete
+    en el globo de otro texto (la pantalla de un teléfono detrás de una nube) se recorta para no mezclarlos."""
+    boxes = [tuple(b) for b in boxes]
+    for g in globos:
+        if g[4] < 0.6 or any(_inside(b, g) > 0.5 for b in boxes):
+            continue
+        t = _globo_ink(img, g)
+        if t is not None:
+            log.info("Globo sin caja de texto: se agrega %s", [int(v) for v in t])
+            boxes.append((*t, float(g[4])))
+    own = [(b, g) for b in boxes for g in globos if _inside(b, g) > 0.85]
+    out = []
+    for t in boxes:
+        if any(_inside(t, g) > 0.5 for g in globos):  # tiene su propio globo: dos globos vecinos pueden rozarse
+            out.append(t)
+            continue
+        x0, y0, x1, y1 = t[0], t[1], t[0] + t[2], t[1] + t[3]
+        area = t[2] * t[3]
+        for n, g in own:
+            if n[2] * n[3] > 0.7 * area:
+                continue
+            nx0, ny0, nx1, ny1 = n[0], n[1], n[0] + n[2], n[1] + n[3]
+            if min(x1, nx1) - max(x0, nx0) <= 2 or min(y1, ny1) - max(y0, ny0) <= 2:
+                continue
+            cut = [(x0, y0, nx0, y1), (nx1, y0, x1, y1), (x0, y0, x1, ny0), (x0, ny1, x1, y1)]  # se quita el lado que menos cuesta
+            c = max(cut, key=lambda c: max(0, c[2] - c[0]) * max(0, c[3] - c[1]))
+            if (c[2] - c[0]) * (c[3] - c[1]) >= 0.5 * area:
+                x0, y0, x1, y1 = c
+        out.append((x0, y0, x1 - x0, y1 - y0, *t[4:]))
+    return out
+
+
 def drop_contained(boxes, frac=0.8):
     """Quita las cajas que están casi enteras dentro de otra más grande (el detector a veces repite)."""
     boxes = sorted(boxes, key=lambda b: b[2] * b[3], reverse=True)
@@ -505,14 +580,17 @@ def _stacked_parts(ink, c):
     k = max(3, int(0.6 * c))
     strips = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((k, 1), np.uint8))
     n, _l, st, _ = cv2.connectedComponentsWithStats(strips, connectivity=8)
-    cols = [(st[i, 1], st[i, 1] + st[i, 3]) for i in range(1, n)
-            if 0.45 * c <= st[i, 2] <= 1.4 * c and st[i, 3] >= 0.8 * c]
+    good = [i for i in range(1, n) if 0.45 * c <= st[i, 2] <= 1.4 * c and st[i, 3] >= 0.8 * c]
+    cols = [(st[i, 1], st[i, 1] + st[i, 3], st[i, 0] + st[i, 2] / 2) for i in good]
     if len(cols) < 2:
         return [(0, H)]
     cols.sort()
-    parts = [list(cols[0])]
-    for t, b in cols[1:]:
-        if t - parts[-1][1] > 0.5 * c:
+    parts = [list(cols[0][:2])]
+    for k, (t, b, mid) in enumerate(cols[1:], 1):
+        # la columna más larga puede tener un hueco (una «っ» chica): lo que sigue justo debajo, en línea con ella, es la
+        # misma columna y no otro globo
+        tail = any(abs(mid - m) < 0.35 * c and 0 <= t - b0 < 1.5 * c for _t, b0, m in cols[:k])
+        if t - parts[-1][1] > 0.5 * c and not tail:
             parts.append([t, b])
         else:
             parts[-1][1] = max(parts[-1][1], b)
@@ -550,7 +628,7 @@ def _drop_dupes(boxes):
     return [b for b in boxes if b in out]  # se conserva el orden de lectura
 
 
-def split_block(img, box):
+def split_block(img, box, whole=False):
     """El detector a veces entrega en un solo bloque el texto de varios globos pegados (un globo con varias
     "ondas", una nube unida a otro globo, dos globos uno encima del otro). Para texto vertical se separa:
     - en grupos de columnas donde el contorno del globo se mete entre dos columnas, o donde el espacio
@@ -558,11 +636,14 @@ def split_block(img, box):
     - cada grupo, en partes de arriba / abajo si hay una franja vacía de más de una letra (en un mismo
       globo las columnas empiezan juntas arriba, así que eso no pasa).
     Funciona también sin globo cerrado (globo abierto o sobre el dibujo), solo con los espacios.
+    whole=True: el detector vio un solo globo alrededor de este bloque: se le cree y no se separa.
     Devuelve una lista de cajas (la misma caja si no hay que separar)."""
     import cleaner
     x, y, w, h = [int(round(float(v))) for v in box[:4]]
     H, W = img.shape[:2]
     if w < 10 or h < 10:
+        return [box]
+    if whole:
         return [box]
     m = cleaner._clean_bubble(img, *cleaner._norm_box((x, y, w, h), W, H), want_mask=True)
     if m is not None:
@@ -850,12 +931,13 @@ def read_page(path, opts, cfg, status=lambda s: None, translate=True):
     H, W = img.shape[:2]
     thr = LOW_CONF if src in ocr.CJK_LANGS else VERY_LOW_CONF
     boxes = _confident(img, _detector.detect(img, conf_thresh=thr))
+    globos = []
     if time.time() - _bubbles.failed > 600:  # el detector nuevo manda; el anterior agrega lo que a ese se le escapó
         try:
             _bubbles.load(status)
-            new, _globos = _bubbles.detect(img)
+            new, globos = _bubbles.detect(img)
             boxes = merge_detections(new, [b for b in boxes if not _line_art(img, b)])
-            boxes = merge_overlapping(boxes)
+            boxes = use_globos(img, merge_overlapping(boxes), globos)
         except Exception as e:
             _bubbles.failed = time.time()  # se reintenta en 10 minutos
             log.warning("Detector de globos no disponible (%s): se usa solo el anterior", e)
@@ -866,10 +948,10 @@ def read_page(path, opts, cfg, status=lambda s: None, translate=True):
         _manga.load()
     pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
     import cleaner
-    items, seen = [], {}
+    items, seen, foreign = [], {}, 0  # foreign: textos en otro alfabeto que el de la obra
     boxes = [b for b in boxes if not _line_art(img, b)]  # pelo / rayas que el detector toma por texto
     if src in ocr.CJK_LANGS:  # texto vertical: separar bloques que juntan varios globos pegados
-        boxes = [tuple(sb[:4]) + (b[4],) for b in boxes for sb in split_block(img, b)]
+        boxes = [tuple(sb[:4]) + (b[4],) for b in boxes for sb in split_block(img, b, in_one_globo(b, globos))]
     boxes = _drop_dupes(boxes)
     n0 = len(boxes)
     boxes = [b for b in boxes if not _line_art(img, b)]
@@ -918,12 +1000,15 @@ def read_page(path, opts, cfg, status=lambda s: None, translate=True):
                 # obra en inglés (u otro idioma) con japonés/chino/coreano: es una onomatopeya o el logo del
                 # original (モミ… GROPE, の友先輩は 夢オチ), no diálogo. En una obra coreana el hangul es el
                 # diálogo: ahí solo cuenta como «del original» el japonés o el chino
+                foreign += 1
                 if not opts.get("sfx"):
                     log.info("Onomatopeya o logo del original omitido: %s", text)
                     continue
                 kind = "sfx"
             items.append({"box": box, "kind": kind, "orig": text, "whole": True})
     log.info("OCR de %d bloques listo en %.1f s", len(items), time.time() - t0)
+    if foreign >= 2 and not any(it["orig"] for it in items if it["kind"] != "sfx"):  # todo en otro alfabeto: es el idioma elegido lo que está mal
+        raise RuntimeError("El texto de esta página está en otro idioma que el elegido. Revisa «Idioma del original» y vuelve a detectar.")
     if not translate:
         return items
     todo = [it for it in items if it["orig"]]  # los «no se pudo leer» no se traducen

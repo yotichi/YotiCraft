@@ -587,7 +587,7 @@ window.Addons = Addons;
   document.head.appendChild(s);
 })();
 
-Addons.start().then(() => {
+if (!BG) Addons.start().then(() => {
   try {
     const q = new URLSearchParams(location.search).get("addons");
     if (q === "1") setTimeout(() => Addons.openAdmin(), 300);

@@ -138,10 +138,10 @@ def _smooth_fill(roi, mask, keep):
     fondos lisos o con degradado suave, donde la reconstrucción con IA deja manchas."""
     kf = keep.astype(np.float32)
     k = 9
-    for _ in range(6):
+    while True:  # se agranda hasta alcanzar todo: en un texto muy grande el centro quedaba sin color (mancha negra)
         num = cv2.blur(roi.astype(np.float32) * kf[..., None], (k, k))
         den = cv2.blur(kf, (k, k))[..., None]
-        if (den[mask == 1] > 1e-3).all():
+        if (den[mask == 1] > 1e-3).all() or k > 2 * max(mask.shape):
             break
         k = k * 2 + 1
     return np.clip(cv2.GaussianBlur(num / np.maximum(den, 1e-3), (0, 0), 2.0), 0, 255).astype(np.uint8)
@@ -175,6 +175,27 @@ def _erase_with_glow(roi, gray, text, region):
     return out, mask
 
 
+def _whole_strokes(gray, mark, box):
+    """Letra muy grande: el centro de un trazo grueso se parece a su alrededor y no salía marcado (quedaban trozos de
+    letra o una mancha). Las manchas negras que están casi enteras dentro de la zona se toman completas si ya tienen
+    algo marcado, o si están rodeadas de claro (son un trazo de letra)."""
+    n, lab, st, _ = cv2.connectedComponentsWithStats((gray < 120).astype(np.uint8), connectivity=8)
+    if n < 2:
+        return np.zeros_like(box)
+    tot = st[:, 4].astype(float)
+    inb = np.bincount(lab[box == 1].ravel(), minlength=n)
+    hit = np.bincount(lab[(mark == 1) & (box == 1)].ravel(), minlength=n)
+    solid = (inb >= 0.85 * tot) & (tot >= 12)
+    solid[0] = False
+    for i in np.nonzero(solid & (hit < 0.15 * tot))[0]:
+        cx, cy, cw, ch = st[i, :4]
+        sl = (slice(max(0, cy - 4), cy + ch + 4), slice(max(0, cx - 4), cx + cw + 4))
+        me = (lab[sl] == i).astype(np.uint8)
+        rim = gray[sl][(cv2.dilate(me, np.ones((7, 7), np.uint8)) - cv2.dilate(me, np.ones((3, 3), np.uint8))) == 1]
+        solid[i] = rim.size > 0 and float(np.median(rim)) > 170
+    return solid[lab].astype(np.uint8)
+
+
 def _long_lines(dark, box):
     """De las manchas oscuras, las que son rayas que pasan por la zona (el borde de un globo que el texto cruza, una
     línea de la viñeta): las que llegan al borde del recorte o se salen bastante de la caja del texto."""
@@ -206,6 +227,7 @@ def _clean_light(img, x, y, w, h):
     box = np.zeros(gray.shape, np.uint8)
     box[y - Y0:y - Y0 + h, x - X0:x - X0 + w] = 1
     dark = (cv2.absdiff(gray, bgm) > 40) & (gray < bgm)
+    dark |= _whole_strokes(gray, dark.astype(np.uint8), box) == 1
     lines = _long_lines(dark | (gray < 140), (x - X0, y - Y0, w, h))
     text = (dark & ~lines).astype(np.uint8) & box
     if text.sum() < 15:
@@ -369,6 +391,41 @@ def _split_region(filled, X0, Y0, box, others):
         hits[0] = 0
         region = (lab == int(np.argmax(hits))).astype(np.uint8)
     return region if region.sum() < 0.97 * filled.sum() else filled
+
+
+def _whole_columns(text, part, X0, Y0, box, others):
+    """Al repartir un globo entre dos textos cuyas cajas se pisan, la línea del reparto puede pasar por encima de una letra
+    («昨» quedaba mitad en cada uno). Cada columna que queda partida va entera al texto cuya caja la contiene más.
+    Devuelve (lo que se suma a este texto, lo que se le quita)."""
+    zero = np.zeros_like(text)
+    n, _l, st, _ = cv2.connectedComponentsWithStats(text, connectivity=8)
+    side = [max(st[i, 2], st[i, 3]) for i in range(1, n) if st[i, 4] >= 12]
+    if not side:
+        return zero, zero
+    c = float(np.percentile(side, 75))
+    if c < 8:
+        return zero, zero
+    col = cv2.morphologyEx(text, cv2.MORPH_CLOSE, np.ones((max(3, int(0.5 * c)), max(3, int(0.2 * c))), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(col, connectivity=8)
+    tot = np.bincount(lab[text == 1], minlength=n)
+    got = np.bincount(lab[(text == 1) & (cv2.dilate(part, np.ones((5, 5), np.uint8)) == 1)], minlength=n)  # con el margen que se le da después
+
+    def share(b, i):  # qué parte de la columna está dentro de esa caja
+        x0, y0, w0, h0 = st[i, :4]
+        bx, by = float(b[0]) - X0, float(b[1]) - Y0
+        iw = min(x0 + w0, bx + float(b[2])) - max(x0, bx)
+        ih = min(y0 + h0, by + float(b[3])) - max(y0, by)
+        return max(0.0, iw) * max(0.0, ih) / (w0 * h0)
+    add, sub = zero.copy(), zero.copy()
+    for i in range(1, n):
+        if not 0 < got[i] < tot[i] or st[i, 2] > 1.7 * c:
+            continue
+        a, b = share(box, i), max((share(o, i) for o in others), default=0.0)
+        if abs(a - b) < 0.1:
+            a, b = got[i] / tot[i], 0.5
+        (add if a > b else sub)[lab == i] = 1
+    k = np.ones((7, 7), np.uint8)
+    return cv2.dilate(add, k), cv2.dilate(sub, k)
 
 
 def _char_size(box, text):
@@ -589,6 +646,120 @@ def _find_bubble(gray, thr, bx0, by0, w, h, X0, Y0, X1, Y1, W, H):
     return white, comp, filled
 
 
+def _solid_letters(gray, text, box):
+    """De lo marcado como texto, las letras de verdad: manchas negras de cierto tamaño y, si la trama del globo es clara,
+    también las chicas (… ゛ y el furigana). Los puntos de la trama y las líneas claras de un dibujo visto a través del
+    globo quedan fuera. Devuelve (letras, alto de letra)."""
+    n, lab, st, _ = cv2.connectedComponentsWithStats((text & (gray < 135)).astype(np.uint8), connectivity=8)
+    if n < 2:
+        return None, 0.0
+    area = st[:, 4]
+    side = np.maximum(st[1:, 2], st[1:, 3])[area[1:] >= 25]
+    if not len(side):
+        return None, 0.0
+    c = float(np.percentile(side, 75))
+    on = lab > 0
+    black = np.bincount(lab[on & (gray < 70)].ravel(), minlength=n)  # cuánto de cada mancha es negro de verdad
+    keep = (area >= max(12, 0.012 * c * c)) & (black >= 0.25 * area)
+    keep[0] = False
+    rest = on & ~keep[lab]
+    small = (area >= 4) & (black >= 0.3 * area) & ~keep
+    small[0] = False
+    # trama oscura: sus puntos se confundirían con «…»; se nota porque hay muchísimos
+    if small.sum() <= 12 + 1.2 * keep.sum():
+        keep |= small
+    return keep[lab].astype(np.uint8), c
+
+
+def _faint_lines(gray, look, med, c):
+    """¿Se ve a través del globo un dibujo de pocas líneas, finas y claras? Son trazos largos de un gris suave: el polvo del
+    escaneo es corto, y los restos del borde o de otras letras son oscuros."""
+    d = ((gray < med - 14) & look).astype(np.uint8)
+    if d.sum() < 0.025 * look.sum() or not 185 <= float(np.median(gray[d == 1])) <= 232:
+        return False
+    n, _l, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(d, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)), connectivity=8)
+    side = np.maximum(st[1:, 2], st[1:, 3])
+    return bool(len(side)) and side.max() > 1.8 * c and int((side > 0.8 * c).sum()) >= 2
+
+
+def _clean_toned(img, roi, gray, safe, comp, text, box, X0, Y0):
+    """Globo translúcido o con trama: pintarlo de un color borraría el dibujo de atrás. Si el fondo del globo, lejos de
+    las letras, tiene detalle fino, se tapan solo las letras y se reconstruye. None si el globo es liso."""
+    letters, c = _solid_letters(gray, text, box)
+    if letters is None or c < 10:
+        return None
+    bx, by, bw, bh = box
+    dist = cv2.distanceTransform((1 - letters).astype(np.uint8), cv2.DIST_L2, 3)
+    zone = np.zeros_like(letters)
+    m = int(0.3 * c) + 2
+    zone[max(0, by - m):by + bh + m, max(0, bx - m):bx + bw + m] = 1
+    inner = cv2.erode(safe, np.ones((5, 5), np.uint8)) == 1
+    look = (zone == 1) & inner & (dist > max(3.0, 0.3 * c)) & (dist < 1.3 * c)  # más allá del borde blanco de las letras
+    if look.sum() < 150:
+        return None
+    med = float(np.median(gray[comp == 1]))
+    fine = np.abs(gray.astype(np.int16) - cv2.medianBlur(gray, 9).astype(np.int16)) > 14
+    off = gray < med - 14
+    faint = False
+    if float((fine & look).sum()) / look.sum() < TONE_MIN or float((off & look).sum()) / look.sum() < TONE_MIN:
+        # lejos de las letras: el JPG deja alrededor de cada una un halo gris que no es dibujo
+        if not _faint_lines(gray, inner & (dist > max(5.0, 0.35 * c)), med, c):
+            return None
+        faint = True
+        # el dibujo que se ve es claro: toda mancha con negro de verdad es letra, también el furigana y los puntos chicos
+        n, lab, st, _ = cv2.connectedComponentsWithStats(((text == 1) & (gray < 170)).astype(np.uint8), connectivity=8)
+        ink = np.bincount(lab[gray < 85], minlength=n) >= 3
+        ink[0] = False
+        letters = letters | ink[lab].astype(np.uint8)
+        dist = cv2.distanceTransform((1 - letters).astype(np.uint8), cv2.DIST_L2, 3)
+    g = max(3.0, 0.09 * c)
+    # letras con borde blanco: alrededor no hay trama. Se tapa también ese borde, o quedaría su forma
+    far = inner & (dist > 0.5 * c) & (dist < 1.3 * c)
+    if far.sum() > 100:
+        base = float(off[far].mean())
+        lim = max(g, 0.3 * c)
+        while g < lim:
+            band = inner & (dist > g) & (dist <= g + 1.5)
+            if band.sum() < 40 or float(off[band].mean()) >= 0.5 * base:
+                break
+            g += 1.0
+    mask = ((dist <= g) & (cv2.dilate(safe, np.ones((3, 3), np.uint8)) == 1)).astype(np.uint8)
+    out = _rebuild(img, mask, X0, Y0)
+    ring = inner & (dist > max(5.0, 0.35 * c)) & (dist < 1.1 * c)
+    if faint and out is not None and med >= 249 and ring.any() and float(off[ring].mean()) < 0.07:
+        # alrededor de las letras el fondo es blanco: de lo reconstruido solo valen las líneas. Se quitan la sombra tenue
+        # que deja la IA y el halo del JPG
+        px, py, patch = out
+        sub = (slice(py - Y0, py - Y0 + patch.shape[0]), slice(px - X0, px - X0 + patch.shape[1]))
+        flat = (dist[sub] <= g + 4) & (safe[sub] == 1) & (cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) > med - 26)
+        patch[flat] = np.median(roi[(comp == 1) & ~off], axis=0).astype(np.uint8)
+    return out
+
+
+TONE_MIN = 0.045  # parte del fondo del globo con detalle fino para tratarlo como trama
+
+
+def _rebuild(img, mask, X0, Y0):
+    """Reconstruye lo marcado (mask es un recorte que empieza en X0, Y0) y devuelve el parche."""
+    H, W = img.shape[:2]
+    full = np.zeros((H, W), np.uint8)
+    full[Y0:Y0 + mask.shape[0], X0:X0 + mask.shape[1]] = mask
+    ys, xs = np.nonzero(full)
+    if not len(xs):
+        return None
+    out = None
+    if INPAINTER is not None:
+        try:
+            out = INPAINTER(img, full)
+        except Exception as err:
+            import logging
+            logging.getLogger("traductor").warning("LaMa falló (%s); se usa el borrado simple", err)
+    if out is None:
+        out = cv2.inpaint(img, full * 255, 5, cv2.INPAINT_TELEA)
+    a0, a1, b0, b1 = max(0, xs.min() - 3), min(W, xs.max() + 4), max(0, ys.min() - 3), min(H, ys.max() + 4)
+    return int(a0), int(b0), out[b0:b1, a0:a1].copy()
+
+
 def _clean_bubble(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=None):
     """Globo claro con borde: encuentra el globo que toca la caja y borra todo su texto.
     `others`: las otras cajas de texto de la página, para separar globos pegados."""
@@ -614,7 +785,10 @@ def _clean_bubble(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=
     safe = cv2.erode(filled, np.ones((5, 5), np.uint8), iterations=1)
     part = _split_region(filled, X0, Y0, (x, y, w, h), others)
     if part is not filled:
+        mine, lost = _whole_columns(((safe == 1) & (white == 0)).astype(np.uint8), part, X0, Y0, (x, y, w, h), others)
+        part = (((part == 1) & (lost == 0)) | ((mine == 1) & (filled == 1))).astype(np.uint8)
         safe &= cv2.dilate(part, np.ones((5, 5), np.uint8))  # el texto de la parte de esta caja
+        safe &= 1 - lost
         filled = part
     if limit is not None:
         # zona marcada por el usuario: una zona clara abierta (una pantalla, un panel sin borde, una línea
@@ -642,6 +816,14 @@ def _clean_bubble(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=
         text &= poly_mask(poly, X0, Y0, text.shape, grow=4)
     if want_mask:
         return {"X0": X0, "Y0": Y0, "text": text, "filled": filled}
+    toned = _clean_toned(img, roi, gray, safe, comp, text, (bx0, by0, w, h), X0, Y0)
+    if toned is not None:  # globo con trama o dibujo por detrás: solo se tapan las letras y se reconstruye lo de atrás
+        layout, shape = (x, y, w, h), _bubble_shape(filled, X0, Y0)
+        if shape is not None:
+            layout = shape.pop("bbox")
+            if _leaked_bubble(filled, layout, (x, y, w, h), W, H):
+                layout, shape = _tight_box((x, y, w, h), W, H), None
+        return {"patch": toned, "layout": layout, "shape": shape, "method": "bubble"}
     core = cv2.dilate(text, np.ones((3, 3), np.uint8), iterations=1) & safe
     near = cv2.dilate(text, np.ones((7, 7), np.uint8)) & safe & (gray < 245) & (1 - core)  # bordes claros
     # Se pinta del color del globo donde el fondo alrededor es blanco liso; donde tiene dibujo o una
@@ -813,6 +995,7 @@ def _clean_inpaint(img, x, y, w, h, poly=None):
     else:
         box = np.zeros_like(mask)
         box[y - Y0:y - Y0 + h, x - X0:x - X0 + w] = 1
+    mask |= _whole_strokes(gray, mask, box)
     mask = cv2.dilate(mask & box, np.ones((3, 3), np.uint8), iterations=2)
     if poly:
         mask &= poly_mask(poly, X0, Y0, mask.shape, grow=4)
