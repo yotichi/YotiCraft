@@ -330,6 +330,34 @@ def order_panels(P, rtl=True, tol=0.15):
     return sorted(P, key=lambda p: (p[1] + p[3]) / 2 - 0.3 * (p[2] if rtl else -p[0]))
 
 
+def _loose_panels(boxes, P, lab, k):
+    """Los textos que no caen en ninguna viñeta: una viñeta sin borde (se funde con el margen, o es solo fondo claro).
+    Los que están juntos, sin otra viñeta en medio, forman una viñeta más: así se leen en su lugar."""
+    G = []
+    for b in boxes:
+        x0, y0 = max(0, int(b[0] * k)), max(0, int(b[1] * k))
+        x1, y1 = int((b[0] + b[2]) * k) + 1, int((b[1] + b[3]) * k) + 1
+        if not np.isin(lab[y0:y1, x0:x1], [p[4] for p in P]).any():
+            G.append([x0, y0, x1, y1])
+
+    def crosses(u):
+        return any(min(u[2], p[2]) - max(u[0], p[0]) > 4 and min(u[3], p[3]) - max(u[1], p[1]) > 4 for p in P)
+    G = [g for g in G if not crosses(g)]
+    again = True
+    while again:
+        again = False
+        for i in range(len(G)):
+            for j in range(i + 1, len(G)):
+                u = [min(G[i][0], G[j][0]), min(G[i][1], G[j][1]), max(G[i][2], G[j][2]), max(G[i][3], G[j][3])]
+                if not crosses(u):
+                    G[i], again = u, True
+                    del G[j]
+                    break
+            if again:
+                break
+    return G
+
+
 def reading_order(boxes, H, rtl=True, img=None):
     """Orden de lectura. Con la imagen: viñeta por viñeta (ver find_panels / order_panels) y, dentro de cada una,
     por franjas de un tercio de su alto, de derecha a izquierda (manga) o al revés. Probado con los capítulos 11-17
@@ -346,19 +374,24 @@ def reading_order(boxes, H, rtl=True, img=None):
         P, lab, k = find_panels(img)
         if not P:
             return sorted(boxes, key=key)
-        O = order_panels(P, rtl)
+        base = int(lab.max()) + 1
+        extra = [(*g, base + i) for i, g in enumerate(_loose_panels(boxes, P, lab, k))]
+        O = order_panels(P + extra, rtl)
         rank = {q[4]: i for i, q in enumerate(O)}
         rect = {q[4]: [v / k for v in q[:4]] for q in O}
 
         def panel(b):  # la viñeta con más superficie del texto; si cae afuera, la más cercana
             x0, y0 = max(0, int(b[0] * k)), max(0, int(b[1] * k))
             x1, y1 = int((b[0] + b[2]) * k) + 1, int((b[1] + b[3]) * k) + 1
+            for g in extra:
+                if g[0] <= x0 and g[1] <= y0 and x1 <= g[2] and y1 <= g[3]:
+                    return g[4]
             sub = lab[y0:y1, x0:x1].ravel()
             cnt = np.bincount(sub, minlength=lab.max() + 1) if sub.size else np.zeros(1, int)
             best = max(rank, key=lambda i: cnt[i] if i < len(cnt) else 0)
             if best >= len(cnt) or not cnt[best]:
                 cx, cy = (b[0] + b[2] / 2) * k, (b[1] + b[3] / 2) * k
-                best = min(O, key=lambda q: max(q[0] - cx, 0, cx - q[2]) + max(q[1] - cy, 0, cy - q[3]))[4]
+                best = min(P, key=lambda q: max(q[0] - cx, 0, cx - q[2]) + max(q[1] - cy, 0, cy - q[3]))[4]
             return best
 
         def key2(b):
@@ -712,6 +745,16 @@ def split_block(img, box, whole=False):
 _SFX_RE = re.compile(r"[\u30a0-\u30ffー〜～・…‥っッ!！?？゛゜\s]{1,8}")
 
 
+def _one_row(pil_crop):
+    """¿Texto horizontal de un solo renglón? Sin franjas vacías de lado a lado (salvo el hueco dentro de una letra)."""
+    try:
+        _crop, ink = tight_crop(pil_crop)
+    except Exception:
+        return False
+    runs = _runs(ink.any(1))
+    return bool(runs) and all(b[0] - a[1] < 0.12 * ink.shape[0] for a, b in zip(runs, runs[1:]))
+
+
 def _looks_vertical(pil_crop):
     """Un bloque ancho puede ser texto vertical de muchas columnas (un globo grande): columnas angostas
     separadas por espacios, mucho más altas que anchas."""
@@ -836,6 +879,8 @@ def read_block(pil_crop, src, cfg=None, zone=False):
     if src == "ja":
         w, h = pil_crop.size
         if w > 1.5 * h and not _looks_vertical(pil_crop):  # texto horizontal (narración, carteles): por líneas
+            if w < 6 * h and _one_row(pil_crop):  # un solo renglón corto: entero (por líneas, el trazo largo de «残» parecía un marco)
+                return ocr.clean_ocr(_manga.read_block(pil_crop)).replace("\n", "")
             return ocr.clean_ocr(_manga.read(pil_crop)).replace("\n", "")
         # Una columna larga se aplasta al redimensionarse (manga-ocr usa 224x224): se lee por trozos.
         if h > JA_CHUNK_PX and _single_column(pil_crop):

@@ -22,4 +22,17 @@ En las mismas 106 páginas (933 globos) era el único caso.
 Cuando las cajas de dos textos pegados se pisan, el reparto podía cortar una letra: «多分疲れてるんですよ乍ヨ» («昨日» era del texto
 de al lado). Ahora cada columna va entera al texto que más la contiene. En las mismas páginas se corrigen 7 lecturas.
 
+## Carteles y globos de rayos
+
+- **Cartel con un solo renglón corto** («残骸» se leía «７文用Ｋ»): el trazo largo de una letra parecía un marco y se quitaba.
+  Ahora se lee entero.
+- **Rayos y polvo de la trama**: las puntas que quedan dentro de la caja ya no llegan al lector, que inventaba letras o
+  desordenaba el texto. Lo que está en línea con las letras («！», 〜, furigana) se conserva. Solo afecta a la lectura, no al borrado.
+
+## Orden de lectura con viñetas sin borde
+
+Una viñeta que se funde con el margen no se reconocía, y sus textos se ordenaban con los de la viñeta más cercana. Con las
+frases en mal orden, la IA podía cruzar las traducciones entre dos globos. Ahora esos textos cuentan como su propia viñeta.
+En 106 páginas cambia el orden de 10.
+
 Archivos: `app/local_reader.py`, `app/cleaner.py`.

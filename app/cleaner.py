@@ -602,6 +602,91 @@ def _keep_near_box(text, bx, by, w, h, gray=None):
     return keep[lab].astype(np.uint8)
 
 
+def _drop_rays(text, gray):
+    """En un globo de rayos (o con trama en las esquinas) la caja del texto agarra puntas de los rayos y polvo de la trama.
+    Lo que está fuera de la zona de las letras no es texto si es una raya inclinada, una raya cortada (sigue más allá de lo
+    marcado), un grupo de rayas o polvo. «…», 〜 y el furigana se quedan."""
+    n, lab, st, _ = cv2.connectedComponentsWithStats(text, connectivity=8)
+    if n < 4:
+        return text
+    area = st[:, 4]
+    side = np.maximum(st[:, 2], st[:, 3])
+    dark = np.bincount(lab[gray < 90], minlength=n)
+    _fn, flab, fst, _ = cv2.connectedComponentsWithStats((gray < 185).astype(np.uint8), connectivity=8)
+    lo, sh, ang, cut, way, ring = np.zeros(n), np.ones(n), np.zeros(n), np.zeros(n, bool), np.zeros(n), np.zeros(n, bool)
+    for i in range(1, n):
+        x0, y0, w0, h0 = st[i, :4]
+        me = lab[y0:y0 + h0, x0:x0 + w0] == i
+        if area[i] >= 6:
+            pts = np.column_stack(np.nonzero(me)[::-1]).astype(np.float32)
+            (_c, (rw, rh), a) = cv2.minAreaRect(pts)
+            lo[i], sh[i] = max(rw, rh), max(1.0, min(rw, rh))
+            a = a if rw >= rh else a + 90
+            way[i] = a % 180  # hacia dónde va la raya: 0 horizontal, 90 vertical
+            cs, _ = cv2.findContours(me.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            ring[i] = max(cv2.contourArea(q) for q in cs) > 2.2 * area[i]  # solo el contorno: ♡, ☆
+            ang[i] = min(a % 90, 90 - a % 90)  # 0 = derecha (vertical u horizontal), 45 = en diagonal
+        f = np.bincount(flab[y0:y0 + h0, x0:x0 + w0][me]).argmax()
+        cut[i] = f > 0 and fst[f, 4] > 1.25 * area[i] + 6
+    line = lo > 3.2 * sh
+    ok = (area >= 12) & ~line & ~cut & (dark >= 0.25 * area)
+    ok[0] = False
+    if not ok.any():
+        return text
+    dt = cv2.distanceTransform(text, cv2.DIST_L2, 3)
+    fat = np.zeros(n)
+    np.maximum.at(fat, lab.ravel(), dt.ravel())  # medio grosor del trazo
+    c = float(np.percentile(side[ok], 75))
+    if c < 10:
+        return text
+    big = ok & (side >= 0.45 * c)
+    thick = float(np.percentile(fat[big], 60)) if big.any() else 0.0
+    thin = (side >= 0.5 * c) & (fat < 0.62 * thick)  # manojo de rayos pegados: grande como una letra, pero de trazo fino
+    core = big & ~thin
+    if not core.any():
+        return text
+    x0, y0 = st[core, 0].min(), st[core, 1].min()
+    x1, y1 = (st[core, 0] + st[core, 2]).max(), (st[core, 1] + st[core, 3]).max()
+    cx, cy = st[:, 0] + st[:, 2] / 2, st[:, 1] + st[:, 3] / 2
+    m = 0.1 * c
+    out = (cx < x0 - m) | (cx > x1 + m) | (cy < y0 - m) | (cy > y1 + m)
+    many = np.zeros(n, bool)
+    ls = [i for i in range(1, n) if line[i]]
+    for i in ls:
+        many[i] = sum(abs(cx[i] - cx[j]) < c and abs(cy[i] - cy[j]) < c
+                      and abs((way[i] - way[j] + 90) % 180 - 90) < 20 for j in ls) >= 3  # paralelas («に» también son tres rayas)
+    # en línea con una columna de letras (la «！» o la 〜 del final, en cadena) o al costado de una (furigana): es texto,
+    # salvo que sea un manojo de rayas
+    fine = ~out | core
+    # una 〜 o una ー que empieza su propia columna al lado de las letras
+    fine |= (line & ~cut & ~many & (side >= 0.5 * c) & (np.abs(way - 90) < 13) & (cx > x0 - 1.4 * c) & (cx < x1 + 1.4 * c)
+             & (st[:, 1] > y0 - 0.5 * c) & (st[:, 1] < y1 - 0.5 * c))
+    fine[0] = False
+    flat = x1 - x0 > 2.5 * (y1 - y0)  # texto horizontal: se sigue también hacia los lados
+    x2, y2 = st[:, 0] + st[:, 2], st[:, 1] + st[:, 3]
+    left = [i for i in range(1, n) if not fine[i] and not many[i] and not (thin[i] and sh[i] > 0.45 * c and not ring[i]) and not (cut[i] and ang[i] > 12)]
+    grew = True
+    while grew and left:
+        grew = False
+        ks = np.nonzero(fine)[0]
+        for i in list(left):
+            gap = np.maximum(st[ks, 1] - y2[i], st[i, 1] - y2[ks])
+            same = (np.abs(cx[ks] - cx[i]) < 0.55 * c) & (gap < 0.9 * c)
+            beside = (side[i] < 0.6 * c) & (side[i] > 0.12 * c) & core[ks] & (st[i, 0] - x2[ks] > -0.1 * c) & (st[i, 0] - x2[ks] < 0.6 * c) & (gap < 0.25 * c)
+            row = flat & (np.abs(cy[ks] - cy[i]) < 0.5 * c) & (np.maximum(st[ks, 0] - x2[i], st[i, 0] - x2[ks]) < 0.9 * c)
+            if same.any() or beside.any() or row.any():
+                fine[i] = grew = True
+                left.remove(i)
+    out &= ~fine
+    bad = out & (thin | cut | (line & (ang > 12)) | many | (side < 0.09 * c) | (area < 4))
+    bad[0] = False
+    if bad.any():  # lo suelto y chico pegado a los rayos es de los rayos
+        near = cv2.distanceTransform(1 - bad[lab].astype(np.uint8), cv2.DIST_L2, 3)
+        for i in np.nonzero(out & ~bad & (side < 0.5 * c))[0]:
+            bad[i] = i > 0 and near[int(cy[i]), int(cx[i])] < 0.35 * c
+    return text if not bad.any() else (text * (~bad)[lab]).astype(np.uint8)
+
+
 def _find_bubble(gray, thr, bx0, by0, w, h, X0, Y0, X1, Y1, W, H):
     """Zona clara que toca la caja. Devuelve (white, comp, filled), None (no es globo) o "leak" (abierta)."""
     rh, rw = gray.shape
@@ -814,8 +899,8 @@ def _clean_bubble(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=
     text = _keep_near_box(text, x - X0, y - Y0, w, h, gray)
     if poly:  # contorno dibujado por el usuario: solo se borra lo de adentro
         text &= poly_mask(poly, X0, Y0, text.shape, grow=4)
-    if want_mask:
-        return {"X0": X0, "Y0": Y0, "text": text, "filled": filled}
+    if want_mask:  # para leer: sin puntas de rayos ni polvo (al borrar no se usa: no puede quedar una letra)
+        return {"X0": X0, "Y0": Y0, "text": _drop_rays(text, gray), "filled": filled}
     toned = _clean_toned(img, roi, gray, safe, comp, text, (bx0, by0, w, h), X0, Y0)
     if toned is not None:  # globo con trama o dibujo por detrás: solo se tapan las letras y se reconstruye lo de atrás
         layout, shape = (x, y, w, h), _bubble_shape(filled, X0, Y0)
