@@ -32,6 +32,7 @@ import cleaner  # noqa: E402
 import docs  # noqa: E402  manual y API para desarrolladores
 import lama  # noqa: E402
 import llm  # noqa: E402
+import macros  # noqa: E402  macros del usuario
 import memoria  # noqa: E402  coherencia de la serie y referencia de otros capítulos para la IA
 import respaldo  # noqa: E402  versiones, papelera, .yoti y copias automáticas
 
@@ -302,6 +303,7 @@ def organize_projects():
 # tener abiertos capítulos distintos. Sin cabecera se usa el último proyecto abierto (estado.json).
 _REQ_PROJECT = contextvars.ContextVar("proyecto", default=None)
 _REQ_CLIENT = contextvars.ContextVar("cliente", default="")
+_REQ_CFG = contextvars.ContextVar("config_macro", default=None)  # X-Macro-Config: otra IA u opciones solo para los pedidos de una macro
 _REQ_JOB = contextvars.ContextVar("trabajo", default="")  # X-Trabajo: id del proceso largo que se puede cancelar
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 SYNC = {"rev": 0, "log": collections.deque(maxlen=5000)}  # (versión, proyecto, página o "*", cliente)
@@ -588,7 +590,7 @@ def access_reset(request: Request):
 
 def _keep_keys(cfg):
     """Un dispositivo remoto ve las API keys tapadas: al guardar o listar modelos se usan las guardadas."""
-    saved = load_config().get("engines", {})
+    saved = load_config(raw=True).get("engines", {})
     for name, e in (cfg.get("engines") or {}).items():
         if isinstance(e, dict) and e.get("key") == MASK:
             e["key"] = saved.get(name, {}).get("key", "")
@@ -600,6 +602,7 @@ async def who(request, call_next):
     """Quién pide (pestaña del navegador) y en qué proyecto trabaja: ver «varios usuarios a la vez»."""
     t1 = _REQ_PROJECT.set(request.headers.get("x-proyecto") or None)
     t2 = _REQ_CLIENT.set((request.headers.get("x-cliente") or "")[:40])
+    t4 = _REQ_CFG.set(macros.read_config(request.headers.get("x-macro-config")))
     t3 = _REQ_JOB.set((request.headers.get("x-trabajo") or "")[:40])
     try:
         return await call_next(request)
@@ -607,6 +610,7 @@ async def who(request, call_next):
         _REQ_PROJECT.reset(t1)
         _REQ_CLIENT.reset(t2)
         _REQ_JOB.reset(t3)
+        _REQ_CFG.reset(t4)
 
 
 @app.middleware("http")
@@ -673,7 +677,9 @@ def default_config():
                         for k, v in llm.ENGINES.items()}}
 
 
-def load_config():
+def load_config(raw=False):
+    """La configuración guardada. En un pedido de una macro que eligió otra IA u opciones, con eso puesto encima (solo para
+    ese pedido: nunca se guarda). raw=True: la guardada, tal cual."""
     cfg = default_config()
     if CONFIG.exists():
         try:
@@ -683,7 +689,7 @@ def load_config():
                 cfg["engines"].setdefault(k, {}).update(v)
         except Exception:
             pass
-    return cfg
+    return cfg if raw else macros.with_config(cfg, _REQ_CFG.get())
 
 
 def cfg_for_project():
@@ -788,7 +794,7 @@ def get_lang(code: str):
 
 @app.get("/api/config")
 def get_config(request: Request):
-    cfg = load_config()
+    cfg = load_config(raw=True)
     remote = not is_local(request)
     if remote:  # las API keys no viajan por la red
         for e in cfg.get("engines", {}).values():
@@ -802,6 +808,8 @@ def get_config(request: Request):
 
 @app.post("/api/config")
 def set_config(request: Request, cfg: dict = Body(...)):
+    if request.headers.get("x-macro-config"):
+        raise HTTPException(409, "Una macro está usando otra configuración: espera a que termine para cambiar la tuya.")
     if not is_local(request):  # la carpeta de trabajos del PC solo se elige desde el PC
         cfg["work_root"] = load_config().get("work_root", "")
     CONFIG.write_text(json.dumps(_keep_keys(cfg), ensure_ascii=False, indent=2), "utf-8")
@@ -2812,10 +2820,10 @@ def folders(path: str = ""):
         r = f.relative_to(root).as_posix()
         if f.is_dir():
             n = len(_folder_images(f))
-            out.append({"name": f.name, "rel": r, "type": "dir", "images": n, "mtime": st.st_mtime,
+            out.append({"name": f.name, "rel": r, "type": "dir", "images": n, "mtime": st.st_mtime, "chapter": _chapter_from_name(f.name)[0],
                         "imported": imported.get(r, [])})
         elif f.suffix.lower() in FOLDER_FILES:
-            out.append({"name": f.name, "rel": r, "type": "file", "size": st.st_size, "mtime": st.st_mtime,
+            out.append({"name": f.name, "rel": r, "type": "file", "size": st.st_size, "mtime": st.st_mtime, "chapter": _chapter_from_name(f.stem)[0],
                         "kind": "yoti" if f.suffix.lower() == ".yoti" else "zip" if f.suffix.lower() in (".cbz", ".zip") else "img", "imported": imported.get(r, [])})
     parts = rel.split("/") if rel else []
     return {"root": root.name or str(root), "path": rel, "parent": "/".join(parts[:-1]) if parts else None,
@@ -3657,6 +3665,7 @@ docs.register(app, ROOT)
 respaldo.init(sys.modules[__name__])
 buscar.init(sys.modules[__name__])
 memoria.init(sys.modules[__name__])
+macros.init(sys.modules[__name__])
 
 # ---------- complementos: se cargan al final, cuando ya existen todas las rutas base ----------
 ADDONS = addons.AddonManager(app, ROOT, DATA, sys.modules[__name__])

@@ -809,6 +809,9 @@ def _clean_toned(img, roi, gray, safe, comp, text, box, X0, Y0):
                 break
             g += 1.0
     mask = ((dist <= g) & (cv2.dilate(safe, np.ones((3, 3), np.uint8)) == 1)).astype(np.uint8)
+    out = _tone_fill(img, mask, (inner & (dist > g + 1.5)).astype(np.uint8), X0, Y0)
+    if out is not None:
+        return out
     out = _rebuild(img, mask, X0, Y0)
     ring = inner & (dist > max(5.0, 0.35 * c)) & (dist < 1.1 * c)
     if faint and out is not None and med >= 249 and ring.any() and float(off[ring].mean()) < 0.07:
@@ -845,6 +848,83 @@ def _rebuild(img, mask, X0, Y0):
     return int(a0), int(b0), out[b0:b1, a0:a1].copy()
 
 
+def _untoned(gray, box):
+    """Globo con trama de puntos densa: los puntos cortan el blanco en pedacitos y el globo parecía terminar a mitad del
+    texto. Devuelve el gris con los puntos rellenados (las letras quedan), o None si alrededor del texto no hay esa trama."""
+    x, y, w, h = box
+    sub = gray[max(0, y):y + h, max(0, x):x + w]
+    if min(sub.shape) < 40:
+        return None
+    _n, _l, st, _ = cv2.connectedComponentsWithStats((sub < 120).astype(np.uint8), connectivity=4)
+    dots = int(((st[1:, 4] <= 16) & (np.maximum(st[1:, 2], st[1:, 3]) <= 5)).sum())
+    if dots < 200 or dots < 0.008 * sub.size:
+        return None
+    # solo los puntos sueltos: las letras y las líneas finas (el borde del globo) no se tocan
+    _n, lab, st, _ = cv2.connectedComponentsWithStats((gray < 120).astype(np.uint8), connectivity=4)
+    solid = (st[:, 4] > 16) | (np.maximum(st[:, 2], st[:, 3]) > 5)
+    solid[0] = False
+    keep = cv2.dilate(solid[lab].astype(np.uint8), np.ones((3, 3), np.uint8)) == 1
+    flat = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    return np.where(keep, gray, flat)
+
+
+def _tone_fill(img, mask, valid, X0, Y0):
+    """Tapa lo marcado siguiendo la trama: los puntos se repiten a distancias fijas, así que cada píxel se copia de otro
+    del mismo globo que cae en el mismo lugar del dibujo de puntos y con el mismo tono (sirve con degradados).
+    None si el fondo no es una trama regular."""
+    ys, xs = np.nonzero(valid | mask)
+    if not len(xs) or valid.sum() < 1500:
+        return None
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    roi = img[Y0 + y0:Y0 + y1, X0 + x0:X0 + x1]
+    v, m = valid[y0:y1, x0:x1].astype(np.float32), mask[y0:y1, x0:x1] == 1
+    g = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    H, W = g.shape
+    base = cv2.GaussianBlur(g * v, (0, 0), 4) / np.maximum(cv2.GaussianBlur(v, (0, 0), 4), 1e-3)
+    d = (g - base) * v
+    if float((d * d).sum() / v.sum()) < 60:  # casi liso
+        return None
+    R = int(min(140, max(H, W) - 1))
+    sh = (cv2.getOptimalDFTSize(H + R), cv2.getOptimalDFTSize(W + R))
+    F, V, E = np.fft.rfft2(d, sh), np.fft.rfft2(v, sh), np.fft.rfft2(d * d, sh)
+    num, cnt = np.fft.irfft2(F * np.conj(F), sh), np.fft.irfft2(V * np.conj(V), sh)
+    ea = np.fft.irfft2(E * np.conj(V), sh)
+    eb = np.fft.irfft2(V * np.conj(E), sh)
+    corr = np.where(cnt > 400, num / np.sqrt(np.maximum(ea * eb, 1.0)), 0)
+    # hacia dónde cambia el tono: se copia de donde es parecido
+    yy, xx = np.nonzero(v > 0)
+    step = max(1, len(yy) // 20000)
+    A = np.column_stack([yy[::step], xx[::step], np.ones(len(yy[::step]))]).astype(np.float64)
+    ky, kx, _ = np.linalg.lstsq(A, base[yy[::step], xx[::step]].astype(np.float64), rcond=None)[0]
+    cand = []
+    for dy in range(-min(R, H - 1), min(R, H - 1) + 1):
+        for dx in range(-min(R, W - 1), min(R, W - 1) + 1):
+            q = corr[dy, dx]
+            if q >= 0.6 and dy * dy + dx * dx >= 9:
+                cand.append((abs(ky * dy + kx * dx) * 4 + 0.05 * (abs(dy) + abs(dx)) + 25 * (1 - q), dy, dx))
+    if len(cand) < 8:
+        return None
+    cand.sort()
+    out, todo, ok = roi.copy(), m.copy(), v > 0
+    total = int(m.sum())
+    for _cost, dy, dx in cand[:1500]:
+        a0, a1, b0, b1 = max(0, -dy), min(H, H - dy), max(0, -dx), min(W, W - dx)
+        t = todo[a0:a1, b0:b1] & ok[a0 + dy:a1 + dy, b0 + dx:b1 + dx]
+        if t.any():
+            out[a0:a1, b0:b1][t] = roi[a0 + dy:a1 + dy, b0 + dx:b1 + dx][t]
+            todo[a0:a1, b0:b1][t] = False
+            if not todo.any():
+                break
+    left = int(todo.sum())
+    if left > 0.04 * total:
+        return None
+    if left:
+        out = cv2.inpaint(np.ascontiguousarray(out), todo.astype(np.uint8) * 255, 3, cv2.INPAINT_TELEA)
+    ys, xs = np.nonzero(m)
+    a0, a1, b0, b1 = max(0, xs.min() - 3), min(W, xs.max() + 4), max(0, ys.min() - 3), min(H, ys.max() + 4)
+    return int(X0 + x0 + a0), int(Y0 + y0 + b0), out[b0:b1, a0:a1].copy()
+
+
 def _clean_bubble(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=None):
     """Globo claro con borde: encuentra el globo que toca la caja y borra todo su texto.
     `others`: las otras cajas de texto de la página, para separar globos pegados."""
@@ -859,7 +939,12 @@ def _clean_bubble(img, x, y, w, h, want_mask=False, others=(), poly=None, limit=
     # Primero con un umbral normal; si el blanco se escapa (contorno fino y claro sobre fondo blanco),
     # se prueba con uno más estricto, donde el trazo claro del globo sí cierra.
     found = None
-    for thr in (185, 230):
+    plain = _untoned(gray, (bx0, by0, w, h))
+    if plain is not None:
+        found, thr = _find_bubble(plain, 185, bx0, by0, w, h, X0, Y0, X1, Y1, W, H), 185
+        if found is None or found == "leak":
+            plain = None
+    for thr in (185, 230) if plain is None else ():
         found = _find_bubble(gray, thr, bx0, by0, w, h, X0, Y0, X1, Y1, W, H)
         if found != "leak":
             break

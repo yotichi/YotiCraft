@@ -485,6 +485,7 @@ def column_groups(pil_crop):
 # larga se aplasta y las letras quedan ilegibles. Estas columnas se leen por trozos, cortando por
 # los huecos entre letras (probado con una tira de 66x873: antes devolvía texto sin sentido).
 JA_CHUNK_PX = 240   # alto máximo de cada trozo que se manda a manga-ocr
+JA_COL_RATIO = 2.2  # una columna larga es al menos así de alta por cada px de ancho
 JA_COL_GAP = 0.6    # hueco (× ancho de letra) que ya separa dos columnas
 
 
@@ -889,7 +890,9 @@ def read_block(pil_crop, src, cfg=None, zone=False):
             parts = column_groups(pil_crop)
         texts = []
         for p in parts:
-            if _single_column(p) and p.height > JA_CHUNK_PX:
+            # poco alto para su ancho: aunque no se vea hueco (restos de trama entre medio) son varias columnas, y cortarlas
+            # por filas mezclaba las letras; entero se lee bien
+            if p.height > max(JA_CHUNK_PX, JA_COL_RATIO * p.width) and _single_column(p):
                 texts.extend(_manga.read_block(c) for c in _vertical_chunks(p))
             else:
                 texts.append(_manga.read_block(p))

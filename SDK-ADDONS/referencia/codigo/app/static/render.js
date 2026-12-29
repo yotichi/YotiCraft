@@ -78,6 +78,18 @@ function setSpacing(ctx, b) {
   if ("letterSpacing" in ctx) ctx.letterSpacing = `${b.ls || 0}px`;
 }
 
+// Dónde partir una palabra: en el comienzo de sílaba más cercano hacia atrás, como en español («termina-ron» y no
+// «terminar-on»). Si no hay ninguno (otra escritura, «¡Aaah!») queda donde cabía.
+const SYL_V = /[aeiouáéíóúüàèìòùâêîôûãõäëïö]/i, SYL_L = /\p{L}/u, SYL_2 = /^(?:[pbcgfkt][rl]|dr|ll|rr|ch|qu)$/i;
+function sylCut(cs, n) {
+  const con = (c) => !!c && SYL_L.test(c) && !SYL_V.test(c);
+  for (let i = n; i >= 2; i--) {
+    if (!con(cs[i]) || SYL_2.test(cs[i - 1] + cs[i]) || !SYL_L.test(cs[i - 1])) continue;
+    if (!(cs[i + 1] && SYL_V.test(cs[i + 1])) && !SYL_2.test(cs[i] + (cs[i + 1] || ""))) continue;
+    if (cs.slice(0, i).some((c) => SYL_V.test(c)) && cs.slice(0, i).filter((c) => SYL_L.test(c)).length >= 2) return i;
+  }
+  return n;
+}
 function wrapWords(ctx, words, maxW, breakLong) {
   const lines = [];
   let line = "";
@@ -99,8 +111,17 @@ function wrapWords(ctx, words, maxW, breakLong) {
           // si no, donde quepa, con un guion nuevo (nunca pegado a otro)
           if (cs[i] !== "-" && cs[i + 1] !== "-" && ctx.measureText(pre + "-").width <= maxW) cut = i + 1;
         }
-        const n = own || cut || 1, part = cs.slice(0, n).join("");
-        push(own || part.endsWith("-") || cs[n] === "-" ? part : part + "-");
+        let n = own || cut || 1, bare = false;
+        if (!own) {
+          let core = cs.length;  // hasta dónde llegan las letras: «vergüenza…» termina en 9
+          while (core > 0 && !/[\p{L}\p{N}-]/u.test(cs[core - 1])) core--;
+          // lo que no entra son solo los puntos o signos del final: bajan enteros y la palabra no lleva guion
+          if (core > 1 && core <= n + 1 && /^(?:[….!?~]*…[….!?~]*|~+|[.!?~]{2,})$/u.test(cs.slice(core).join("")) && ctx.measureText(cs.slice(0, core).join("")).width <= maxW) { n = core; bare = true; }
+          else if (core - n < 2 && core >= 4 && cs.slice(0, core).every((c) => c !== "-")) n = Math.min(n, core - 2);  // una letra sola no pasa a la otra línea («interes-o»)
+          if (!bare) n = sylCut(cs, n);
+        }
+        const part = cs.slice(0, n).join("");
+        push(own || bare || part.endsWith("-") || cs[n] === "-" ? part : part + "-");
         lines.push(line); line = "";
         rest = cs.slice(n).join("");
         if (!rest) break;

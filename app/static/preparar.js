@@ -329,6 +329,7 @@ async function prpWork({ o, ids, w0 }) {  // solo en la copia invisible
       await syncTick();
       const mine = { ...o, size: Math.max(4, Math.round(o.size * prpW() / w0)) };  // otra resolución: el mismo tamaño a la vista
       row.stop = await prpChapter(mine); stopped = row.stop || stopped;
+      if (typeof macAfterPrep === "function") await macAfterPrep(row.stop);  // las macros automáticas (macros.js)
       await bkFlush();
       prpStep("");
       await prpScan();

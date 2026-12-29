@@ -35,4 +35,12 @@ Una viñeta que se funde con el margen no se reconocía, y sus textos se ordenab
 frases en mal orden, la IA podía cruzar las traducciones entre dos globos. Ahora esos textos cuentan como su propia viñeta.
 En 106 páginas cambia el orden de 10.
 
+## Globos con trama densa y columnas cruzadas
+
+- Donde la trama de puntos es densa, los puntos cortaban el fondo del globo y el programa creía que empezaba más abajo: se
+  perdía alguna letra («こ» en «このままだと») y no se borraba. Ahora los puntos se ignoran al buscar el globo.
+- Al borrar, si el fondo es una trama regular, se continúa la misma trama (también en degradado) en vez de dejar manchas.
+- Un bloque de varias columnas con restos entre ellas se cortaba por filas como si fuera una sola columna, y las letras
+  salían cruzadas («理人く行きたんちい» por «理人くんち行きたい»). Ahora se lee entero.
+
 Archivos: `app/local_reader.py`, `app/cleaner.py`.
